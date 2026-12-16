@@ -61,7 +61,7 @@ public class ShulkerTooltipComponent implements TooltipComponent {
     private int rows() { return Math.max(1, (items.size() + COLS - 1) / COLS); }
 
     // getWidth's signature is the SAME on all four versions (measured), so no fork.
-    @Override public int getWidth(TextRenderer textRenderer) { return cols() * CELL; }
+    @Override public int getWidth(TextRenderer textRenderer) { return cols() * CELL + 2 * PAD; }
 
     // The three forks below are cut at 1.21.2, not 1.21.8 — corrected 2026-07-22 with the 1.21.6 node.
     // They read <1.21.8 originally, which was true over [1.21.1, 1.21.8) but only ever compiled at 1.21.1,
@@ -69,9 +69,9 @@ public class ShulkerTooltipComponent implements TooltipComponent {
     // three signatures changed at 1.21.2: getHeight gained a TextRenderer, drawItems gained width/height,
     // and drawItemInSlot became drawStackOverlay. 1.21.6 takes the modern arities.
     //? if <1.21.2 {
-    @Override public int getHeight() { return rows() * CELL; }
+    @Override public int getHeight() { return rows() * CELL + 2 * PAD; }
     //?} else {
-    /*@Override public int getHeight(TextRenderer textRenderer) { return rows() * CELL; }*/
+    /*@Override public int getHeight(TextRenderer textRenderer) { return rows() * CELL + 2 * PAD; }*/
     //?}
 
     //? if <1.21.2 {
@@ -83,6 +83,8 @@ public class ShulkerTooltipComponent implements TooltipComponent {
     /** The one place the grid is drawn. Both {@code drawItems} arities land here. */
     private void paint(TextRenderer textRenderer, int x, int y, DrawContext context) {
         int c = cols(), r = rows();
+        x += PAD;
+        y += PAD;
         // Panel first, reaching PAD into the tooltip's padding on every side so the dark bg never rings the grid.
         panel(context, x - PAD, y - PAD, x + c * CELL + PAD, y + r * CELL + PAD);
         // A slot for EVERY cell of the c*r rectangle — the trailing cells of the last row are empty slots, not
@@ -93,6 +95,7 @@ public class ShulkerTooltipComponent implements TooltipComponent {
             slot(context, cx, cy);
             if (i >= items.size()) continue;
             ItemStack stack = items.get(i);
+            if (stack.isEmpty()) continue;
             int ix = cx + 1, iy = cy + 1;   // the 16px icon sits inside the 1px bevel
             context.drawItem(stack, ix, iy);
             //? if <1.21.2 {

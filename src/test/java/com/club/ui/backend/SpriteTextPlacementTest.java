@@ -186,7 +186,7 @@ class SpriteTextPlacementTest {
         for (String w : WEIGHTS) {
             MsdfMetrics m = font(w);
             TextLayout layout = new TextLayout(new OneAtlas(m));
-            for (String s : new String[] { "Club", "Hi", "Fullbright", "Item Scroll", "A W.", "Настройки" }) {
+            for (String s : new String[] { "Club", "Hi", "Fullbright", "Hit Outline", "A W.", "Настройки" }) {
                 float expected = 0f;
                 for (int i = 0; i < s.length(); ) {
                     int cp = s.codePointAt(i);

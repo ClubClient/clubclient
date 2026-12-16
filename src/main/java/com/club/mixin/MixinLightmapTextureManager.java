@@ -2,26 +2,46 @@ package com.club.mixin;
 
 import com.club.modules.fullbright.FullbrightModule;
 import net.minecraft.client.render.LightmapTextureManager;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Fullbright scope (Stage 45): marks the in-lightmap window so {@code MixinSimpleOption} overrides the
- * gamma READ only here — never during options.txt writes or the settings UI. update() reads two
- * options (DarknessEffectScale, then Gamma); the instance check in MixinSimpleOption keeps the darkness
- * read untouched. Cleared at both RETURN and on a thrown update so the flag can never leak.
- */
 @Mixin(LightmapTextureManager.class)
-public class MixinLightmapTextureManager {
-    @Inject(method = "update", at = @At("HEAD"))
-    private void club$enterLightmap(float delta, CallbackInfo ci) {
-        FullbrightModule.enterLightmap();
-    }
+public abstract class MixinLightmapTextureManager {
+    @Shadow private boolean dirty;
+    //? if <1.21.5 {
+    @Shadow @Final private net.minecraft.client.texture.NativeImage image;
+    @Shadow @Final private net.minecraft.client.texture.NativeImageBackedTexture texture;
+    //?} else {
+    /*@Shadow @Final private com.mojang.blaze3d.textures.GpuTexture glTexture;*/
+    //?}
+    @Unique private boolean club$white;
 
-    @Inject(method = "update", at = @At("RETURN"))
-    private void club$exitLightmap(float delta, CallbackInfo ci) {
-        FullbrightModule.exitLightmap();
+    // Gamma cannot brighten zero light. Keep the entire sky/block lookup white until switched off.
+    // State belongs to this texture, so a newly constructed manager also gets its first upload.
+    @Inject(method = "update", at = @At("HEAD"), cancellable = true)
+    private void club$fullbright(float delta, CallbackInfo ci) {
+        if (!FullbrightModule.on()) {
+            if (club$white) {
+                club$white = false;
+                dirty = true; // rebuild in this call, even between ticks
+            }
+            return;
+        }
+        if (!club$white) {
+            //? if <1.21.5 {
+            image.fillRect(0, 0, image.getWidth(), image.getHeight(), -1);
+            texture.upload();
+            //?} else {
+            /*com.mojang.blaze3d.systems.RenderSystem.getDevice().createCommandEncoder()
+                    .clearColorTexture(glTexture, -1);*/
+            //?}
+            club$white = true;
+        }
+        ci.cancel();
     }
 }

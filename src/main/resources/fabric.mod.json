@@ -3,7 +3,7 @@
   "id": "club",
   "version": "${version}",
   "name": "Club",
-  "description": "A clean, flat first-person utility client for Fabric: zoom, fullbright, freelook, item scrolling, toggle-sprint, custom hands and attack animations, screen stretch, a movable HUD that GUI Scale does not touch, and per-module hotkeys. Not a cheat client.",
+  "description": "A Fabric utility client with zoom, fullbright, durability alerts, hit outlines, custom hands and animations, a movable HUD, and settings transfer.",
   "authors": ["Club Dev"],
   "contact": {
     "homepage": "https://modrinth.com/mod/clubclient",

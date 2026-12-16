@@ -5,6 +5,7 @@ import net.minecraft.particle.ParticleType;
 import net.minecraft.registry.Registries;
 import net.minecraft.util.Identifier;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -52,9 +53,15 @@ public final class ParticleVisibility {
 
     /** Show ({@code visible=true}) or hide a particle type; persists immediately. */
     public static void setVisible(Identifier id, boolean visible) {
+        setVisible(List.of(id), visible);
+    }
+
+    /** Apply a group change as one settings write. */
+    public static void setVisible(List<Identifier> ids, boolean visible) {
         ClubConfig.Particles p = ClubConfig.get().particles;
         if (p == null || p.hidden == null) return;
-        boolean changed = visible ? p.hidden.remove(id.toString()) : p.hidden.add(id.toString());
+        boolean changed = false;
+        for (Identifier id : ids) changed |= visible ? p.hidden.remove(id.toString()) : p.hidden.add(id.toString());
         if (changed) ClubConfig.save();
     }
 }

@@ -1,6 +1,5 @@
 package com.club.mixin;
 
-import com.club.modules.freelook.FreelookModule;
 import com.club.modules.zoom.ZoomModule;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -11,9 +10,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Mouse seams: the wheel adjusts the zoom factor while zooming (consumed — the hotbar must never
- *  switch under a zoom, Stage 39); look deltas are damped by the zoom level and swing the freelook
- *  camera instead of the player while freelook is held (Stage 42/58). */
+/** Adjusts zoom with the wheel and scales mouse sensitivity with the current magnification. */
 @Mixin(Mouse.class)
 public class MixinMouse {
     @Inject(method = "onMouseScroll", at = @At("HEAD"), cancellable = true)
@@ -23,11 +20,10 @@ public class MixinMouse {
 
     /**
      * The single look seam: scale the delta by the zoom (a magnified view must turn slower — the world
-     * then moves at the same speed ACROSS THE SCREEN at any zoom, Stage 58), then route it to the
-     * freelook camera or the player. Damping applies to both: freelook can be held while zoomed.
+     * then moves at the same speed ACROSS THE SCREEN at any zoom, Stage 58).
      *
      * <p>{@link WrapOperation}, NOT {@code @Redirect} (Stage 59 audit): {@code changeLookDirection} is
-     * the single most contested call in the client — every zoom / freelook / freecam / shoulder-surfing
+     * the single most contested call in the client — every zoom and camera
      * mod hooks it. Two {@code @Redirect}s on one instruction is an EXCLUSIVE claim: with
      * {@code "required": true} the loser's mixin fails to apply and the game refuses to launch. A wrap
      * composes: several mods can wrap the same call and each one's transform is applied.</p>
@@ -36,8 +32,6 @@ public class MixinMouse {
             target = "Lnet/minecraft/client/network/ClientPlayerEntity;changeLookDirection(DD)V"))
     private void club$look(ClientPlayerEntity player, double dx, double dy, Operation<Void> original) {
         float s = ZoomModule.sensitivityScale();
-        double sdx = dx * s, sdy = dy * s;
-        if (FreelookModule.active()) FreelookModule.onLook(sdx, sdy);   // camera only — the player never turns
-        else original.call(player, sdx, sdy);
+        original.call(player, dx * s, dy * s);
     }
 }

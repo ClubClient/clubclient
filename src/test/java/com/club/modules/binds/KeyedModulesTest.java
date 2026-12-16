@@ -44,10 +44,7 @@ class KeyedModulesTest {
                 "No Hurt Cam", "No Fire Overlay", "No Bobbing",
                 // ("Hide Effects" dropped its card — hiding the vanilla overlay is baked in now.)
                 "Background FPS",
-                // Item Scroll lost its key in v0.1.3 (owner: "зачем итемскроллу кнопка бинда"). It is not a
-                // mid-fight toggle — you set your gestures once. Its bind, if any old file carries one, is
-                // dropped by the migration and inert in the tick loop.
-                "Item Scroll" }) {
+                "Hit Outline" }) {
             assertFalse(ModuleBinds.KEYED.contains(setOnce), setOnce + " is a set-once preference, not a hotkey");
             assertFalse(ModuleBinds.hasKeyRow(setOnce), setOnce + " must show no key row at all");
         }

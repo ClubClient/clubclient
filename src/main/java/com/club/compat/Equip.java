@@ -27,6 +27,23 @@ import net.minecraft.item.ItemStack;
 public final class Equip {
     private Equip() {}
 
+    public static int selectedSlot(PlayerEntity player) {
+        //? if <1.21.5 {
+        return player.getInventory().selectedSlot;
+        //?} else {
+        /*return player.getInventory().getSelectedSlot();*/
+        //?}
+    }
+
+    public static void playDurabilityAlert(net.minecraft.client.MinecraftClient client) {
+        var tone = net.minecraft.sound.SoundEvents.BLOCK_NOTE_BLOCK_PLING.value();
+        //? if <1.21.11 {
+        client.getSoundManager().play(net.minecraft.client.sound.PositionedSoundInstance.master(tone, 2f, .6f));
+        //?} else {
+        /*client.getSoundManager().play(net.minecraft.client.sound.PositionedSoundInstance.ui(tone, 2f, .6f));*/
+        //?}
+    }
+
     /**
      * The armour worn in {@code slot}, using vanilla's ORIGINAL index order — 3 head, 2 chest, 1 legs,
      * 0 feet — which is the order {@code ArmorElement} already reads its pieces in.

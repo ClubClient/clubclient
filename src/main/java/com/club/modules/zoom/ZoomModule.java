@@ -30,8 +30,20 @@ public final class ZoomModule {
     // Ease is recreated when the smoothness setting changes (Transition duration is fixed at construction).
     private static Transition ease = new Transition(0f, 0.22f, Curves.DECELERATE);
     private static float curDur = 0.22f;
-    private static boolean wasActive;    // release edge → persist a scroll-adjusted factor
     private static boolean factorDirty;
+    private static final Wheel wheel = new Wheel();
+
+    static final class Wheel {
+        private double remainder;
+        int take(double delta) {
+            if (!Double.isFinite(delta)) return 0;
+            remainder = Math.clamp(remainder + delta, -16.0, 16.0);
+            int steps = (int) (remainder + Math.copySign(1e-8, remainder));
+            remainder -= steps;
+            return steps;
+        }
+        void reset() { remainder = 0; }
+    }
     private static float lastDivisor = 1f;   // this frame's divisor, read by the mouse hook (see sensitivityScale)
 
     private static float now() { return (System.nanoTime() - START) / 1_000_000_000f; }
@@ -49,12 +61,21 @@ public final class ZoomModule {
      * for an unbound binding. {@code ClubConfig.Zoom.enabled} still exists so old files load; nothing reads it.
      */
     public static boolean active() {
-        return com.club.util.Keys.held(com.club.ClubClient.zoomKey)
-                && MinecraftClient.getInstance().currentScreen == null;
+        MinecraftClient mc = MinecraftClient.getInstance();
+        return mc != null && mc.player != null && mc.currentScreen == null && mc.getOverlay() == null
+                && com.club.util.Keys.held(com.club.ClubClient.zoomKey);
     }
 
     /** World-FOV divisor for this frame (1 = no zoom). Advances the ease and the release-persist
      *  edge — called once per frame from the world getFov pass. */
+    public static void reset(boolean saveChange) {
+        if (saveChange && factorDirty) ClubConfig.save();
+        factorDirty = false;
+        wheel.reset();
+        lastDivisor = 1f;
+        ease = new Transition(0f, curDur, Curves.DECELERATE);
+    }
+
     public static float fovDivisor() {
         ClubConfig.Zoom cfg = ClubConfig.get().zoom;
         boolean active = active();
@@ -63,8 +84,8 @@ public final class ZoomModule {
         if (dur != curDur) { ease = new Transition(ease.value(t), dur, Curves.DECELERATE); curDur = dur; }
         ease.target(active ? 1f : 0f, t);
         float v = ease.value(t);                    // duration 0 → returns the target instantly
-        if (wasActive && !active && factorDirty) { factorDirty = false; ClubConfig.save(); }
-        wasActive = active;
+        if (!active) wheel.reset();
+        if (!active && factorDirty) { factorDirty = false; ClubConfig.save(); }
         lastDivisor = divisorFor(cfg.factor, v);
         return lastDivisor;
     }
@@ -128,8 +149,12 @@ public final class ZoomModule {
     public static boolean onScroll(double vertical) {
         if (vertical == 0 || !active()) return false;
         ClubConfig.Zoom cfg = ClubConfig.get().zoom;
-        cfg.factor = Math.max(MIN_FACTOR, Math.min(MAX_FACTOR, cfg.factor + (vertical > 0 ? STEP : -STEP)));
-        factorDirty = true;
+        if (ClubConfig.readOnlyReason() != null) return true;
+        int steps = wheel.take(vertical);
+        if (steps == 0) return true;
+        float next = Math.clamp(cfg.factor + steps * STEP, MIN_FACTOR, MAX_FACTOR);
+        factorDirty |= cfg.factor != next;
+        cfg.factor = next;
         return true;
     }
 }

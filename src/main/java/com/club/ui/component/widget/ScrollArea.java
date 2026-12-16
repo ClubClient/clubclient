@@ -77,6 +77,14 @@ public final class ScrollArea extends Container {
         needResync = true;   // re-base the ease from here on the next frame instead of animating into it
     }
 
+    /** Bring a laid-out keyboard control in the viewport into view. */
+    public void reveal(Component child) {
+        float top = child.yTop() - y + displayOffset;
+        if (top < displayOffset) scrollOffset(top);
+        else if (top + child.height() > displayOffset + viewportH)
+            scrollOffset(top + child.height() - viewportH);
+    }
+
     /**
      * Clamps {@code off} into {@code [0, max(0, contentH - viewportH)]}.
      * Package-private to allow unit testing without any GL/Minecraft context.

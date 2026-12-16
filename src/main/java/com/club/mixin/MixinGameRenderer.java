@@ -19,21 +19,6 @@ import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 @Mixin(GameRenderer.class)
 public class MixinGameRenderer {
 
-    /**
-     * Fullbright safety net (Stage 59 audit). The gamma override is scoped to the lightmap window by a
-     * flag set at LightmapTextureManager.update's HEAD and cleared at its RETURN — but a RETURN inject
-     * does NOT run if another mod (Iris and the shader packs replace the lightmap outright) cancels the
-     * method at HEAD. The flag would then latch true for the rest of the session, and the next
-     * {@code GameOptions.write()} would serialise gamma as 15.0 and destroy the player's Brightness
-     * setting for good. Clearing it once per frame, before anything can read it, makes the leak
-     * impossible no matter who cancels what.
-     */
-    @Inject(method = "render(Lnet/minecraft/client/render/RenderTickCounter;Z)V", at = @At("HEAD"))
-    private void club$clearLightmapScope(net.minecraft.client.render.RenderTickCounter counter,
-                                         boolean tick, CallbackInfo ci) {
-        com.club.modules.fullbright.FullbrightModule.exitLightmap();
-    }
-
     /** NoHurtCam: skip the damage view tilt entirely. */
     @Inject(method = "tiltViewWhenHurt", at = @At("HEAD"), cancellable = true)
     private void club$noHurtCam(CallbackInfo ci) {
@@ -77,6 +62,15 @@ public class MixinGameRenderer {
     //?}
 
     /** ScreenStretch: scale the world projection horizontally to fake an aspect ratio. */
+    // Modern versions maintain a second perspective matrix just for hands.
+    //? if >=1.21.6 {
+    /*@ModifyArg(method = "renderWorld", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/render/ProjectionMatrix3;set(IIF)Lcom/mojang/blaze3d/buffers/GpuBufferSlice;"), index = 0)
+    private int club$handProjection(int width) {
+        return ScreenStretchModule.isActive() ? Math.max(1, Math.round(width / ScreenStretchModule.projectionScaleX())) : width;
+    }*/
+    //?}
+
     @ModifyReturnValue(method = "getBasicProjectionMatrix", at = @At("RETURN"))
     private Matrix4f club$stretch(Matrix4f original) {
         if (original != null && ScreenStretchModule.isActive()) {
@@ -97,10 +91,13 @@ public class MixinGameRenderer {
     /** Lift the pop toward the top of the screen. On &lt;1.21.6 the single translate Y (measured: exactly one
      *  translate(FFF) in the method) IS the screen centre — getScaledWindowHeight/2 times a sway — so lifting
      *  is a proportional multiply. Index 1 = the Y argument. */
+    @org.spongepowered.asm.mixin.Shadow private net.minecraft.item.ItemStack floatingItem;
+
     @ModifyArg(method = "renderFloatingItem",
                at = @At(value = "INVOKE", target = "Lnet/minecraft/client/util/math/MatrixStack;translate(FFF)V"),
                index = 1)
     private float club$totemLift(float y) {
+        if (!SmallTotem.applies(floatingItem)) return y;
         return SmallTotem.liftLegacyY(y);
     }
 
@@ -109,6 +106,7 @@ public class MixinGameRenderer {
     @ModifyArgs(method = "renderFloatingItem",
                 at = @At(value = "INVOKE", target = "Lnet/minecraft/client/util/math/MatrixStack;scale(FFF)V"))
     private void club$totemShrink(Args args) {
+        if (!SmallTotem.applies(floatingItem)) return;
         args.set(0, SmallTotem.shrink((float) args.get(0)));
         args.set(1, SmallTotem.shrink((float) args.get(1)));
         args.set(2, SmallTotem.shrink((float) args.get(2)));

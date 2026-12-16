@@ -45,8 +45,7 @@ public enum IconGlyph {
     ZOOM(0xE018),
     FULLBRIGHT(0xE019),
     TOGGLE_SPRINT(0xE01A),
-    FREELOOK(0xE01B),
-    ITEM_SCROLL(0xE01C),
+    HIT_OUTLINE(0xE01C),
     /** The rail glyph of the Performance CATEGORY (v0.1.3) — a gauge. Its three cards carry their own. */
     PERFORMANCE(0xE01D),
     PARTICLES(0xE01E),

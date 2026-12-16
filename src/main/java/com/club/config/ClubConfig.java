@@ -1,14 +1,21 @@
 package com.club.config;
 
 import com.club.ClubMod;
+import com.club.modules.binds.ModuleBinds;
+import com.club.recovery.ClubRecovery;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
 import net.fabricmc.loader.api.FabricLoader;
 
 import java.io.IOException;
-import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 
 /**
  * Persistent settings stored in {@code .minecraft/config/club_settings.json}.
@@ -17,17 +24,21 @@ import java.nio.file.StandardCopyOption;
  */
 public class ClubConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    public static final int CURRENT_VERSION = 17;
     private static ClubConfig INSTANCE;
     private static transient Path path;
 
-    public int version = 15; // bumped when new fields are added, for migration
+    public int version = CURRENT_VERSION;
+    public boolean hitOutline;
+    public boolean wearAlert;
+    public boolean lowShield = true;
+    public boolean smallTotem = true;
 
     // --- module sections ---
     public Hands hands = new Hands();
     public Animations animations = new Animations();
     public Zoom zoom = new Zoom();
     public ToggleSprint toggleSprint = new ToggleSprint();
-    public Freelook freelook = new Freelook();
     public ScreenStretch screenStretch = new ScreenStretch();
     public boolean noHurtCam = true;
     public boolean noFireOverlay = true;
@@ -35,7 +46,7 @@ public class ClubConfig {
     public boolean shulkerTooltip = true; // hover a shulker box to see its contents as an item grid; on by default (QoL)
     // Low Shield is NOT here on purpose (owner: "как и щит… вшита внутрь и всегда включена"). Like the perf
     // culls, it is baked into the renderer with no toggle and no setting — see com.club.mixin.MixinHeldItemRenderer.
-    public boolean fullbright = false; // gamma READ override (15.0) — off by default, mirrored in FullbrightModule
+    public boolean fullbright = false; // full lightmap — off by default, mirrored in FullbrightModule
     // Saturation (AppleSkin-style): surfaces the hidden saturation/food-restore state on the vanilla food &
     // health bars, plus food values in item tooltips. OFF by default — it reveals state the game hides, so it
     // is opt-in like fullbright, never turned on behind the player's back. Read directly by MixinInGameHud.
@@ -46,7 +57,6 @@ public class ClubConfig {
     // [SEAM:config] Module config sections. Each parallel workstream adds exactly ONE line here, under this
     // anchor, and keeps its own fields in its own class — three branches editing three different lines of the
     // same file is a clean merge; three branches reformatting the same block is not.
-    public com.club.modules.itemscroll.ItemScrollConfig itemScroll = new com.club.modules.itemscroll.ItemScrollConfig();
     public Perf perf = new Perf();
     public Particles particles = new Particles();
     public Hitboxes hitboxes = new Hitboxes();
@@ -139,29 +149,27 @@ public class ClubConfig {
         public boolean enabled = true;  // hold the sprint key down for the player (vanilla-toggle-safe)
     }
 
-    public static class Freelook {
-        public boolean enabled = true;  // master toggle; the hold-key only works when on
-    }
-
     public static class ScreenStretch {
         public boolean enabled = true;  // master toggle; AUTO makes it a no-op until a ratio is picked
         // AUTO = follow the real window aspect, i.e. DON'T touch the projection. The old default of
         // "R16_9" warped the world and painted black bars for everyone whose monitor isn't 16:9 —
         // 16:10 laptops, ultrawides, 5:4 — the moment they installed the mod (Stage 59 audit).
         public String preset = "AUTO"; // StretchPreset name
-        public boolean blackBars = true;
     }
 
     public static class Hud {
+        // Width at placement time. Positive for right, negative for centre, absent for left.
+        public java.util.Map<String, Integer> origins = new java.util.HashMap<>();
+        public int style = 0; // 0 Clover, 1 Air, 2 Contrast
         public boolean armor = true;
         public boolean potions = true;
         public boolean target = true;
         public boolean armorPercent = true; // true=%, false=durability count
         // draggable positions (top-left anchored), set via the HUD editor
-        public int armorX = 8;
-        public int armorY = 8;
-        public int potionX = 8;
-        public int potionY = 70;
+        public int armorX = -1;
+        public int armorY = -1;
+        public int potionX = -1;
+        public int potionY = -1;
         public int targetX = -1; // -1 = auto (right of crosshair) until dragged
         public int targetY = -1;
         public int targetDistance = 6; // blocks; how far the target HUD detects entities
@@ -172,23 +180,21 @@ public class ClubConfig {
         // MIGRATION SHIM (pre-v3, read ONLY by migrate()): the old global HUD scale, boxed so migrate()
         // can carry it into the three per-element scales above, then null it. Live code must never read it.
         public Float scale;
-        public int armorLayout = 0;   // 0 = column [icon value], 1 = line (value above icon, gauge below); ArmorLayout enum
+        public int armorLayout = 1;   // 0 = column, 1 = row
 
         public boolean potionHorizontal = false; // potions as a row instead of a column
         public boolean hideVanillaEffects = true; // hide the vanilla status-effect HUD overlay
         // V2 HUD: coordinates/FPS readout (new in v5)
         public boolean info = true;
         public int infoX = 8;
-        public int infoY = 120;
+        public int infoY = 8;
         public float infoScale = 1.0f;
         // V2 HUD: Toggle Sprint indicator chip (Stage 41); -1/-1 = auto bottom-left
         public boolean sprint = true;
         public int sprintX = -1;
         public int sprintY = -1;
         public float sprintScale = 1.0f;
-        // V2 HUD: Hit Distance readout (v0.1.6) — blocks to the crosshair target, green in reach / red out.
-        // Visibility is owned by the Combat card (MenuContent.hitDistance), not the editor's Enabled row.
-        // OFF by default: a new combat overlay is opt-in. -1/-1 = auto (centred just below the crosshair).
+        // Distance at the last local attack attempt. Automatic position follows Target Info.
         public boolean hitDistance = false;
         public int hitDistanceX = -1;
         public int hitDistanceY = -1;
@@ -216,58 +222,238 @@ public class ClubConfig {
     }
 
     public static void load() {
+        if (INSTANCE != null) return;
         path = FabricLoader.getInstance().getConfigDir().resolve("club_settings.json");
+        if (!ClubRecovery.session().canWriteSettings()) {
+            readOnlyReason = ClubRecovery.session().safe() ? "Safe Mode keeps this profile read-only."
+                    : "Club cannot lock this profile's settings.";
+        }
+
+        final String original;
         try {
-            if (Files.exists(path)) {
-                String json = Files.readString(path);
-                ClubConfig cfg = GSON.fromJson(json, ClubConfig.class);
-                if (cfg == null) throw new IOException("config file is empty/blank");
-                INSTANCE = cfg;
-                INSTANCE.sanitize();
-                INSTANCE.migrate();
-            } else {
-                INSTANCE = new ClubConfig();
-                save();
-            }
-        } catch (Exception e) {
-            // Stage 30: NEVER silently discard the user's settings. Preserve the unreadable file as
-            // *.corrupt (HUD layout, hand offsets etc. stay recoverable by hand) and start clean.
-            //
-            // Stage 59 audit, two hardenings:
-            //  • An IOException is NOT corruption — a file locked by a sync client (OneDrive/Dropbox), a
-            //    cloud placeholder that hasn't hydrated, or a transient read error would have renamed a
-            //    perfectly good config away and handed the user factory defaults. Only a PARSE failure
-            //    means the content is actually broken; anything else keeps the file and runs on defaults
-            //    for this session, with saving DISABLED so we can't overwrite what we failed to read.
-            //  • The .corrupt backup no longer overwrites an older one: a second bad launch used to
-            //    replace the only surviving copy of the real settings.
-            boolean parseFailure = !(e instanceof IOException);
-            if (parseFailure) {
-                ClubMod.LOGGER.warn("[Club] Config file is not valid JSON — preserving it and starting with defaults", e);
-                try {
-                    Path bak = path.resolveSibling(path.getFileName() + ".corrupt");
-                    for (int i = 2; Files.exists(bak) && i < 100; i++)
-                        bak = path.resolveSibling(path.getFileName() + ".corrupt" + i);
-                    Files.move(path, bak);
-                } catch (IOException m) {
-                    ClubMod.LOGGER.warn("[Club] Could not preserve the broken config file", m);
-                }
-            } else {
-                ClubMod.LOGGER.warn("[Club] Could not READ the config (file locked / not synced?) — running on "
-                        + "defaults for this session and NOT saving, so the real settings stay intact", e);
-                readOnly = true;
-            }
+            original = SettingsFiles.read(path);
+        } catch (NoSuchFileException e) {
             INSTANCE = new ClubConfig();
+            save();
+            return;
+        } catch (IOException e) {
+            INSTANCE = new ClubConfig();
+            blockWrites("Club could not read the settings file.", e);
+            return;
+        }
+
+        try {
+            Transfer decoded = decode(original, false);
+            INSTANCE = decoded.settings();
+            if (decoded.sourceVersion() > CURRENT_VERSION) {
+                readOnlyReason = "These settings were saved by a newer version of Club.";
+                ClubMod.LOGGER.warn("[Club] Keeping config schema {} read-only", decoded.sourceVersion());
+            } else if (decoded.sourceVersion() < CURRENT_VERSION) {
+                backupAndSave(original, "before-migration");
+            }
+        } catch (JsonParseException e) {
+            INSTANCE = new ClubConfig();
+            ClubMod.LOGGER.warn("[Club] Could not parse the settings file. Loading defaults.", e);
+            backupAndSave(original, "unreadable");
+            if (readOnlyReason == null) recoveryNotice = "Defaults loaded. Original saved in config/club-backups.";
         }
     }
 
-    /** Set when load() failed for a reason that is NOT corruption: refuse to write over settings we
-     *  could not read, or we would turn a temporary glitch into permanent data loss. */
-    private static volatile boolean readOnly;
+    private static volatile String readOnlyReason;
+    private static volatile String saveFailure;
+    private static volatile boolean importing;
+    private static String recoveryNotice;
+    private static final java.util.concurrent.atomic.AtomicLong revision = new java.util.concurrent.atomic.AtomicLong();
 
-    // Stage 30: config writes are ASYNC + ATOMIC. save() serializes on the caller thread (the render
-    // thread mutates INSTANCE, so the snapshot must be taken there — serializing on the writer thread
-    // would race live edits) and hands the string to one background writer, so toggling a module never
+    public static String saveWarning() {
+        String blocked = readOnlyReason();
+        return blocked != null ? blocked : saveFailure != null ? saveFailure : recoveryNotice;
+    }
+
+    private static void blockWrites(String message, IOException e) {
+        readOnlyReason = message;
+        ClubMod.LOGGER.warn("[Club] {} Saving is disabled for this session.", message, e);
+    }
+
+    private static void backupAndSave(String original, String reason) {
+        if (readOnlyReason != null) return;
+        try {
+            Path backup = SettingsFiles.backup(path, original, reason);
+            ClubMod.LOGGER.info("[Club] Preserved the previous settings in {}", backup.getFileName());
+            save();
+        } catch (IOException e) {
+            blockWrites("Club could not back up the settings file.", e);
+        }
+    }
+
+    public static String readOnlyReason() {
+        get();
+        return importing ? "Saving profile…" : readOnlyReason;
+    }
+
+    public static String exportSettings() {
+        ClubConfig cfg = get();
+        if (cfg.version > CURRENT_VERSION) {
+            throw new IllegalStateException("Open the settings folder to copy the newer file.");
+        }
+        JsonObject export = GSON.toJsonTree(cfg).getAsJsonObject();
+        export.getAsJsonObject("hud").remove("targetDistance");
+        export.getAsJsonObject("hud").remove("hideVanillaEffects");
+        export.getAsJsonObject("zoom").remove("enabled");
+        return GSON.toJson(export);
+    }
+
+    public record Transfer(ClubConfig settings, int sourceVersion, String note, boolean complete) {
+        public Transfer(ClubConfig settings, int sourceVersion) { this(settings, sourceVersion, "", false); }
+    }
+
+    static java.util.List<ProfileChange> transferChanges(ClubConfig current, Transfer incoming) {
+        return ProfileChange.between(GSON.toJsonTree(current).getAsJsonObject(),
+                GSON.toJsonTree(incoming.settings()).getAsJsonObject());
+    }
+
+    /** Validate and migrate without changing either the running client or the file. */
+    public static Transfer prepareTransfer(String json) {
+        return prepareTransfer(json, INSTANCE == null ? new ClubConfig() : INSTANCE, false);
+    }
+
+    static Transfer prepareTransfer(String json, ClubConfig current, boolean replace) {
+        return prepareTransfer(json, current, replace, 1f);
+    }
+
+    static Transfer prepareTransfer(String json, ClubConfig current, boolean replace, float legacyScale) {
+        return prepareTransfer(json, current, replace, legacyScale, false);
+    }
+
+    static Transfer prepareTransfer(String json, ClubConfig current, boolean replace, float legacyScale, boolean review) {
+        Transfer migrated = decode(json, true);
+        return ProfileMerge.apply(GSON, current, migrated, JsonParser.parseString(json).getAsJsonObject(), replace, legacyScale, review);
+    }
+
+    enum Section {
+        HUD("HUD"), MODULES("Modules"), KEYS("Keys"), PARTICLES("Particles");
+        final String label;
+        Section(String label) { this.label = label; }
+
+        static Section of(String key) {
+            return switch (key) {
+                case "hud" -> HUD;
+                case "moduleBinds" -> KEYS;
+                case "particles" -> PARTICLES;
+                default -> MODULES;
+            };
+        }
+    }
+
+    static Transfer selectSections(Transfer source, ClubConfig current, java.util.Set<Section> excluded) {
+        if (excluded.isEmpty()) return source;
+        var local = GSON.toJsonTree(current).getAsJsonObject();
+        var chosen = GSON.toJsonTree(source.settings()).getAsJsonObject();
+        for (String key : local.keySet())
+            if (excluded.contains(Section.of(key))) chosen.add(key, local.get(key));
+        return new Transfer(GSON.fromJson(chosen, ClubConfig.class), source.sourceVersion(), source.note(), source.complete());
+    }
+
+    static CompletableFuture<Path> importSettings(Transfer transfer, net.minecraft.client.MinecraftClient client) {
+        get();
+        if (readOnlyReason != null || importing)
+            return CompletableFuture.failedFuture(new IOException("Profile is locked"));
+        importing = true;
+        return CompletableFuture.supplyAsync(() -> {
+            try {
+                return SettingsFiles.replaceWithBackup(path, GSON.toJson(transfer.settings()));
+            } catch (IOException e) {
+                throw new CompletionException(e);
+            }
+        }, IO).whenCompleteAsync((backup, error) -> {
+            importing = false;
+            if (error == null) {
+                INSTANCE = transfer.settings();
+                recoveryNotice = saveFailure = null;
+            }
+        }, client);
+    }
+
+    static Transfer decode(String json, boolean transfer) {
+        if (json == null || json.length() > SettingsFiles.MAX_BYTES
+                || json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > SettingsFiles.MAX_BYTES) {
+            throw new JsonParseException("Club settings are larger than 1 MB.");
+        }
+        JsonElement element = JsonParser.parseString(json);
+        if (!element.isJsonObject()) throw new JsonParseException("Expected a Club settings object.");
+        JsonObject source = element.getAsJsonObject();
+        boolean versioned = source.has("version") && !source.get("version").isJsonNull();
+        int schema = versioned ? schemaVersion(source.get("version")) : 0;
+        if (transfer) {
+            if (schema > CURRENT_VERSION) {
+                throw new JsonParseException("Use a newer Club version to import these settings.");
+            }
+            validateTransfer(source);
+        }
+        if (schema > CURRENT_VERSION) {
+            ClubConfig compatible;
+            try {
+                compatible = GSON.fromJson(source, ClubConfig.class);
+                compatible.sanitize();
+                compatible.normalizeRanges();
+            } catch (JsonParseException e) {
+                compatible = new ClubConfig();
+            }
+            compatible.version = schema;
+            return new Transfer(compatible, schema);
+        }
+        ClubConfig settings = GSON.fromJson(source, ClubConfig.class);
+        settings.sanitize();
+        settings.migrate(source, schema, versioned);
+        settings.normalizeRanges();
+        return new Transfer(settings, schema);
+    }
+
+    private static int schemaVersion(JsonElement version) {
+        if (!version.isJsonPrimitive() || !version.getAsJsonPrimitive().isNumber()) {
+            throw new JsonParseException("The Club settings version must be a whole number.");
+        }
+        try {
+            int schema = version.getAsBigDecimal().intValueExact();
+            if (schema < 0) throw new ArithmeticException("Negative schema");
+            return schema;
+        } catch (ArithmeticException | NumberFormatException e) {
+            throw new JsonParseException("Invalid Club settings version.", e);
+        }
+    }
+
+    private static void validateTransfer(JsonObject source) {
+        JsonObject defaults = GSON.toJsonTree(new ClubConfig()).getAsJsonObject();
+        boolean recognized = false;
+        for (var entry : source.entrySet()) {
+            JsonElement sample = defaults.get(entry.getKey());
+            if (sample == null || entry.getKey().equals("version") || entry.getValue().isJsonNull()) continue;
+            validateType(entry.getValue(), sample, entry.getKey());
+            recognized = true;
+        }
+        if (!recognized) throw new JsonParseException("No Club settings were found in the clipboard.");
+    }
+
+    private static void validateType(JsonElement input, JsonElement example, String field) {
+        if (input.isJsonNull()) return;
+        if (example.isJsonObject() && input.isJsonObject()) {
+            for (var entry : input.getAsJsonObject().entrySet()) {
+                JsonElement sample = example.getAsJsonObject().get(entry.getKey());
+                if (sample != null) validateType(entry.getValue(), sample, field + "." + entry.getKey());
+            }
+            return;
+        }
+        if (example.isJsonArray() && input.isJsonArray()) return;
+        if (example.isJsonPrimitive() && input.isJsonPrimitive()) {
+            var a = input.getAsJsonPrimitive();
+            var b = example.getAsJsonPrimitive();
+            if (a.isBoolean() == b.isBoolean() && a.isNumber() == b.isNumber()) return;
+        }
+        throw new JsonParseException("Unexpected value for " + field + ".");
+    }
+
+    // Take an independent snapshot on the game thread. One background writer formats and writes
+    // only the latest queued revision, so toggling a module never
     // blocks a frame on disk I/O. The writer stages into *.tmp and atomically moves over the real file:
     // a crash mid-write can no longer leave a truncated JSON that load() would junk.
     private static final java.util.concurrent.ExecutorService IO =
@@ -278,12 +464,15 @@ public class ClubConfig {
             });
 
     public static void save() {
-        if (INSTANCE == null || path == null || readOnly) return;
-        String json = GSON.toJson(INSTANCE);
+        if (INSTANCE == null || path == null || importing || readOnlyReason != null) return;
+        JsonElement snapshot = GSON.toJsonTree(INSTANCE);
+        long ticket = revision.incrementAndGet();
         try {
-            IO.execute(() -> write(json));
+            IO.execute(() -> {
+                if (ticket == revision.get()) write(GSON.toJson(snapshot));
+            });
         } catch (java.util.concurrent.RejectedExecutionException e) {
-            write(json);   // writer already closed (client stopping) — write inline, never drop
+            write(GSON.toJson(snapshot));   // writer already closed (client stopping)
         }
     }
 
@@ -300,18 +489,10 @@ public class ClubConfig {
 
     private static void write(String json) {
         try {
-            Files.createDirectories(path.getParent());
-            // The staging file is per-PROCESS (Stage 59 audit): two clients sharing one .minecraft (a
-            // second instance, a dev launch) both staged into the SAME .tmp and then atomically published
-            // whatever mix of the two writes happened to be in it.
-            Path tmp = path.resolveSibling(path.getFileName() + "." + ProcessHandle.current().pid() + ".tmp");
-            Files.writeString(tmp, json);
-            try {
-                Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING);   // best effort on exotic FS
-            }
+            SettingsFiles.write(path, json);
+            saveFailure = null;
         } catch (IOException e) {
+            saveFailure = "Settings not saved. Check access to the config folder.";
             ClubMod.LOGGER.warn("[Club] Failed to save config", e);
         }
     }
@@ -323,21 +504,13 @@ public class ClubConfig {
         if (hands.leftHand == null) hands.leftHand = new HandSide();
         if (animations == null) animations = new Animations();
         if (zoom == null) zoom = new Zoom();
-        zoom.factor = Math.max(2f, Math.min(8f, zoom.factor));
-        zoom.smoothness = Math.max(0f, Math.min(1f, zoom.smoothness));
+        zoom.factor = inRange(zoom.factor, 2f, 8f, 4f);
+        zoom.smoothness = inRange(zoom.smoothness, 0f, 1f, .5f);
         if (toggleSprint == null) toggleSprint = new ToggleSprint();
-        if (freelook == null) freelook = new Freelook();
         if (moduleBinds == null) moduleBinds = new java.util.HashMap<>();
         if (screenStretch == null) screenStretch = new ScreenStretch();
-        // The two sections added after this guard was written. Both are dereferenced with no null check of
-        // their own on paths that run constantly: itemScroll on every click and every scroll inside any
-        // container, perf when the menu builds its card. A hand-edited "itemScroll": null — or a write cut
-        // short by a power cut — would be an NPE in the hot path, not a wrong default.
-        if (itemScroll == null) itemScroll = new com.club.modules.itemscroll.ItemScrollConfig();
-        // The gesture map is the section's own sub-object, and ItemScrollBinds hands it straight to Gestures:
-        // guarding only the section that CONTAINS it would leave the same crash one line deeper.
-        if (itemScroll.gestures == null) itemScroll.gestures = new java.util.HashMap<>();
         if (perf == null) perf = new Perf();
+        perf.backgroundFps = Math.clamp(perf.backgroundFps, 15, 60);
         // Dereferenced on the particle hot path (MixinParticleManagerVisibility, every addParticle): a
         // hand-edited "particles": null — or a partial file — must be a default, never an NPE mid-frame.
         if (particles == null) particles = new Particles();
@@ -347,168 +520,82 @@ public class ClubConfig {
         if (hitboxes == null) hitboxes = new Hitboxes();
         // Read every frame by the render mixins as an outline-thickness multiplier; a hand-edited or stale
         // value must self-heal into [1,4] so the loop count / stroke width can never go pathological.
-        hitboxes.lineWidth = Math.max(1.0f, Math.min(4.0f, hitboxes.lineWidth));
+        hitboxes.lineWidth = inRange(hitboxes.lineWidth, 1f, 4f, 1f);
+        int last = com.club.combat.HitboxColors.ARGB.length - 1;
+        if (hitboxes.colorA < 0 || hitboxes.colorA > last) hitboxes.colorA = com.club.combat.HitboxColors.ACCENT;
+        if (hitboxes.colorB < 0 || hitboxes.colorB > last) hitboxes.colorB = com.club.combat.HitboxColors.WHITE;
         if (hud == null) hud = new Hud();
+        if (hud.origins == null) hud.origins = new java.util.HashMap<>();
+        hud.origins.entrySet().removeIf(e -> !ProfileMerge.POSITIONS.containsKey(e.getKey())
+                || e.getValue() == null || Math.abs((long) e.getValue()) > 65536);
         // Canonicalize armorLayout ONCE here (Stage 29) instead of clamping at every read site: an
         // old/hand-edited value (e.g. the retired 2, or junk) self-heals to 0/1 on load.
         hud.armorLayout = ArmorLayout.fromIndex(hud.armorLayout).index();
+        if (hud.style < 0 || hud.style > 2) hud.style = 0;
     }
 
-    /**
-     * Carries values from older config layouts forward (v3 hand/scale fields) and re-seeds
-     * defaults per version bump. Note: Gson invokes the no-arg constructors here, so fields
-     * ABSENT from the file keep their initializers — the default-seeding blocks are an
-     * explicit safety net for hand-edited/partial files, not a Gson workaround (verified:
-     * absent infoX deserializes to 8, never 0). Runs once, then persists.
-     */
-    private void migrate() {
-        boolean changed = false;
-        if (version < 1) {
-            hud.armorX = 8;  hud.armorY = 8;
-            hud.potionX = 8; hud.potionY = 70;
-            hud.targetX = -1; hud.targetY = -1;
-            if (hud.targetDistance <= 0) hud.targetDistance = 6;
-            version = 1;
-            changed = true;
+    /** Only transform data that used an older representation. Field defaults cover missing values. */
+    private void migrate(JsonObject source, int schema, boolean versioned) {
+        JsonObject rawHands = section(source, "hands");
+        JsonObject rawRight = section(rawHands, "rightHand");
+        if (schema < 3) {
+            if (!rawRight.has("scale") && hands.scale != null) hands.rightHand.scale = hands.scale;
+            if (!rawRight.has("offsetX") && hands.offsetX != null) hands.rightHand.offsetX = hands.offsetX;
+            if (!rawRight.has("offsetY") && hands.offsetY != null) hands.rightHand.offsetY = hands.offsetY;
+            if (!rawRight.has("offsetZ") && hands.offsetZ != null) hands.rightHand.offsetZ = hands.offsetZ;
         }
-        if (version < 2) {
-            hud.hideVanillaEffects = true;
-            version = 2;
-            changed = true;
+        hands.scale = hands.offsetX = hands.offsetY = hands.offsetZ = null;
+
+        JsonObject rawHud = section(source, "hud");
+        if (schema < 17 && !rawHud.isEmpty()) {
+            if (!rawHud.has("armorLayout")) hud.armorLayout = ArmorLayout.COLUMN.index();
+            if (!rawHud.has("armorX")) hud.armorX = 8;
+            if (!rawHud.has("armorY")) hud.armorY = 8;
+            if (!rawHud.has("potionX")) hud.potionX = 8;
+            if (!rawHud.has("potionY")) hud.potionY = 70;
+            if (!rawHud.has("infoY")) hud.infoY = 120;
         }
-        if (version < 3) {
-            // carry the old single-hand settings into the right hand
-            if (hands.scale != null) {
-                hands.rightHand.scale = hands.scale;
-                hands.rightHand.offsetX = hands.offsetX != null ? hands.offsetX : 0f;
-                hands.rightHand.offsetY = hands.offsetY != null ? hands.offsetY : 0f;
-                hands.rightHand.offsetZ = hands.offsetZ != null ? hands.offsetZ : 0f;
-            }
-            hands.scale = hands.offsetX = hands.offsetY = hands.offsetZ = null;
-            // carry the old global HUD scale into all three per-HUD scales (these
-            // fields didn't exist pre-v3, so their default is meaningless here)
-            float g = (hud.scale != null && hud.scale > 0f) ? hud.scale : 1.0f;
-            hud.armorScale = g;
-            hud.potionScale = g;
-            hud.targetScale = g;
-            hud.scale = null;
-            version = 3;
-            changed = true;
+        boolean legacyHud = schema < 3 && hud.scale != null;
+        if (legacyHud && hud.scale > 0) {
+            if (!rawHud.has("armorScale")) hud.armorScale = hud.scale;
+            if (!rawHud.has("potionScale")) hud.potionScale = hud.scale;
+            if (!rawHud.has("targetScale")) hud.targetScale = hud.scale;
         }
-        if (version < 4) {
-            // new per-module master toggles — preserve existing behavior (all on)
-            hands.enabled = true;
-            animations.enabled = true;
-            screenStretch.enabled = true;
-            version = 4;
-            changed = true;
-        }
-        if (version < 5) {
-            // V2 Info element defaults — safety net for hand-edited/partial files (absent fields already keep initializers)
-            hud.info = true;
-            hud.infoX = 8; hud.infoY = 120; hud.infoScale = 1.0f;
-            version = 5;
-            changed = true;
-        }
-        if (version < 6) {
-            // v0.1 kit (Zoom/Fullbright/ToggleSprint/Freelook) + Sprint HUD chip. New modules, so no
-            // carry-over — just the safety-net defaults for hand-edited/partial files (Fullbright OFF).
-            fullbright = false;
-            hud.sprint = true; hud.sprintX = -1; hud.sprintY = -1; hud.sprintScale = 1.0f;
-            version = 6;
-            changed = true;
-        }
-        if (version < 7) {
-            // Stage 58: Zoom/Freelook are HOLD modules — their key is the hold key (a real vanilla
-            // binding), never a toggle bind. A v6 file could carry a toggle bind on the SAME key the
-            // module is held with (the default C for Zoom), so one press both zoomed and flipped the
-            // module off — the "works every other press" bug. Drop those entries for good.
-            moduleBinds.remove("Zoom");
-            moduleBinds.remove("Freelook");
-            version = 7;
-            changed = true;
-        }
-        if (version < 8) {
-            // Screen Stretch shipped ON with a hard-coded 16:9 target, so a 16:10 / ultrawide / 5:4
-            // player got a distorted world and black bars over the hotbar without ever opening the menu
-            // (invisible on a 16:9 dev monitor, where the scale works out to exactly 1.0). Anyone still
-            // carrying that default is moved to AUTO — a no-op until a ratio is deliberately picked.
-            if ("R16_9".equals(screenStretch.preset)) screenStretch.preset = "AUTO";
-            version = 8;
-            changed = true;
-        }
-        if (version < 9) {
-            // Stage 63: the HUD moved onto the Club canvas, so saved x/y no longer mean what they meant.
-            // They were absolute pixels of Minecraft's GUI-scaled space — a space whose size is the player's
-            // GUI Scale setting. Mark them legacy; the conversion itself needs the live window (which does
-            // not exist yet at config-load time) and happens on the first HUD frame — see com.club.hud.HudSpace.
-            //
-            // This runs for files READ FROM DISK only. A fresh install never reaches migrate(), leaves
-            // hud.space null, and is simply stamped as Club-native: its defaults were authored in Club units.
+        hud.scale = null;
+        if (schema < 9 && hud.space == null && (legacyHud || (versioned && !rawHud.isEmpty()))) {
             hud.space = 0;
-            version = 9;
-            changed = true;
         }
-        if (version < 10) {
-            // v0.1.3 item 3.2: a "Toggle key" row appeared on every card, and the owner cut it back to the
-            // modules a player would plausibly flip MID-FIGHT (ModuleBinds.KEYED). Removing a control is not
-            // the same as removing its effect — and the difference here is a trap, not an untidiness.
-            //
-            // A v9 file can carry a bind on, say, Hide Effects. Drop only the ROW and that key goes on
-            // toggling the module forever, with nowhere left in the UI to un-bind it. Worse if it is also a
-            // vanilla key: the player has silently lost a vanilla action and cannot get it back. That is
-            // precisely the "the menu can no longer be locked away from you" bug v0.1.2 shipped a fix for,
-            // in a new costume — and the fix is not "be careful", it is to make the state unreachable.
-            //
-            // Two locks, because one is a door and the other is the act: ModuleBinds.init() no longer even
-            // REGISTERS a module outside KEYED, so a stale entry cannot fire; and this deletes the entry, so
-            // the file does not carry a claim the mod will not honour. Either alone would leave a lie behind.
-            if (moduleBinds != null
-                    && moduleBinds.keySet().removeIf(name -> !com.club.modules.binds.ModuleBinds.KEYED.contains(name))) {
-                changed = true;
-            }
-            version = 10;
-            changed = true;
+
+        if (versioned && schema < 8 && "R16_9".equals(screenStretch.preset)) screenStretch.preset = "AUTO";
+        moduleBinds.keySet().retainAll(ModuleBinds.KEYED);
+        version = CURRENT_VERSION;
+    }
+
+    private static JsonObject section(JsonObject source, String key) {
+        JsonElement value = source.get(key);
+        return value != null && value.isJsonObject() ? value.getAsJsonObject() : new JsonObject();
+    }
+
+    private void normalizeRanges() {
+        animations.type = com.club.modules.animations.AnimationType.fromName(animations.type).name();
+        screenStretch.preset = com.club.modules.screenstretch.StretchPreset.fromName(screenStretch.preset).name();
+        for (HandSide hand : new HandSide[]{hands.rightHand, hands.leftHand}) {
+            hand.scale = inRange(hand.scale, 0.5f, 2f, 1f);
+            hand.offsetX = inRange(hand.offsetX, -1f, 1f, 0f);
+            hand.offsetY = inRange(hand.offsetY, -1f, 1f, 0f);
+            hand.offsetZ = inRange(hand.offsetZ, -1f, 1f, 0f);
         }
-        if (version < 11) {
-            // Shulker tooltip (v0.1.5) ships ON — a new boolean whose field initializer is already `true`,
-            // so a v10 file that lacks the key keeps the right value with no data to carry over. This step
-            // exists only to keep `version` telling the truth about the schema (line 23), and to be the one
-            // place a future safety-net default would go, the way v6 seeded the v0.1 kit for partial files.
-            version = 11;
-            changed = true;
-        }
-        if (version < 12) {
-            // Hit Distance HUD (v0.1.6) ships OFF — its boolean initializer is already `false`, and the
-            // x/y/scale carry their own auto/default initializers, so an v11 file that lacks the keys loads
-            // with the right values and nothing to carry over. This step only keeps `version` honest about
-            // the schema (line 23); it is also the one place a future safety-net default would go.
-            version = 12;
-            changed = true;
-        }
-        if (version < 13) {
-            // Hitboxes module (v0.1.6) ships OFF, cleanLines ON, colors at their palette-index defaults —
-            // every field initializer above is already the shipped value, so a v12 file that lacks the
-            // "hitboxes" section loads correct with nothing to carry over. This step only keeps `version`
-            // honest about the schema (line 23), the one place a future safety-net default would go.
-            version = 13;
-            changed = true;
-        }
-        if (version < 14) {
-            // Hitboxes "Line width" (v0.1.6) — its float initializer is already 1.0 (the vanilla look), so a
-            // v13 file that lacks the key deserializes to 1.0 with nothing to carry over. This step only keeps
-            // `version` honest about the schema (line 23); sanitize() clamps any hand-edited value into [1,4].
-            version = 14;
-            changed = true;
-        }
-        if (version < 15) {
-            // Saturation module (v0.1.6) ships OFF — its boolean initializer is already `false`, so a v14 file
-            // that lacks the "saturation" key loads with the right value and nothing to carry over. This step
-            // only keeps `version` honest about the schema (line 23), the one place a future safety-net default
-            // would go.
-            version = 15;
-            changed = true;
-        }
-        if (changed) save();
+        animations.speed = inRange(animations.speed, 0.5f, 2f, 1f);
+        animations.amplitude = inRange(animations.amplitude, 0.5f, 1.5f, 1f);
+        hud.armorScale = inRange(hud.armorScale, 0.5f, 2f, 1f);
+        hud.potionScale = inRange(hud.potionScale, 0.5f, 2f, 1f);
+        hud.targetScale = inRange(hud.targetScale, 0.5f, 2f, 1f);
+        hud.infoScale = inRange(hud.infoScale, 0.5f, 2f, 1f);
+        hud.sprintScale = inRange(hud.sprintScale, 0.5f, 2f, 1f);
+        hud.hitDistanceScale = inRange(hud.hitDistanceScale, 0.5f, 2f, 1f);
+    }
+
+    private static float inRange(float value, float min, float max, float fallback) {
+        return Float.isFinite(value) ? Math.clamp(value, min, max) : fallback;
     }
 }

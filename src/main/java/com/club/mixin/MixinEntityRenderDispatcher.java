@@ -90,7 +90,7 @@ public class MixinEntityRenderDispatcher {
         // Native per-box line width is not reachable here (the LINES layer's LineWidth phase overwrites any
         // RenderSystem.lineWidth at flush, and this inject only has the VertexConsumer). So widen by stacking
         // concentric outlines: rings==1 at width 1.0 is exactly the single vanilla box (no visual change).
-        int rings = HitboxState.rings();
+        int rings = HitboxState.ringsFor(entity instanceof net.minecraft.entity.player.PlayerEntity);
         for (int i = 0; i < rings; i++) {
             double e = (i - (rings - 1) * 0.5) * HitboxState.RING_STEP;
             WorldRenderer.drawBox(matrices, vertices, e == 0.0 ? box : box.expand(e), r, g, b, a);
@@ -113,18 +113,23 @@ public class MixinEntityRenderDispatcher {
 /*@Mixin(EntityRenderDispatcher.class)
 public class MixinEntityRenderDispatcher {
 
-    @Inject(method = "renderHitboxes(Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/entity/state/EntityHitboxAndView;Lnet/minecraft/client/render/VertexConsumer;F)V", at = @At("HEAD"), cancellable = true)
-    private static void club$recolorHitboxes(MatrixStack matrices, EntityHitboxAndView view, VertexConsumer vertices,
-                                             float eyeHeight, CallbackInfo ci) {
-        if (!HitboxState.enabled) return;   // untouched: vanilla draws its own hitboxes
-
+    @com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation(
+            method = "renderHitboxes(Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/entity/state/EntityRenderState;Lnet/minecraft/client/render/entity/state/EntityHitboxAndView;Lnet/minecraft/client/render/VertexConsumerProvider;)V",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/entity/EntityRenderDispatcher;renderHitboxes(Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/entity/state/EntityHitboxAndView;Lnet/minecraft/client/render/VertexConsumer;F)V"))
+    private void club$recolorHitboxes(MatrixStack matrices, EntityHitboxAndView view, VertexConsumer vertices,
+            float eyeHeight, com.llamalad7.mixinextras.injector.wrapoperation.Operation<Void> original,
+            @com.llamalad7.mixinextras.sugar.Local(argsOnly = true) net.minecraft.client.render.entity.state.EntityRenderState state) {
+        if (!HitboxState.enabled) {
+            original.call(matrices, view, vertices, eyeHeight);
+            return;
+        }
         int argb = HitboxState.resolveArgb();
         float a = ((argb >>> 24) & 0xFF) / 255.0f;
         float r = ((argb >>> 16) & 0xFF) / 255.0f;
         float g = ((argb >>> 8) & 0xFF) / 255.0f;
         float b = (argb & 0xFF) / 255.0f;
 
-        int rings = HitboxState.rings();   // 1 at width 1.0 => a single vanilla-identical box; wider stacks outlines
+        int rings = HitboxState.ringsFor(state.entityType == net.minecraft.entity.EntityType.PLAYER);   // 1 at width 1.0 => a single vanilla-identical box; wider stacks outlines
         for (EntityHitbox hitbox : view.hitboxes()) {
             matrices.push();
             matrices.translate(hitbox.offsetX(), hitbox.offsetY(), hitbox.offsetZ());
@@ -142,7 +147,6 @@ public class MixinEntityRenderDispatcher {
             VertexRendering.drawVector(matrices, vertices, new Vector3f(0.0f, eyeHeight, 0.0f),
                     new Vec3d(view.viewX(), view.viewY(), view.viewZ()).multiply(2.0), -16776961);   // blue view vector
         }
-        ci.cancel();
     }
 }*/
 //?}

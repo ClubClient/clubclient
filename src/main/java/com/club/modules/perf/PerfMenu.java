@@ -38,8 +38,7 @@ public final class PerfMenu {
      *
      * <p>So the card is gone there, rather than lit with a notice explaining itself (owner: "можем просто
      * убирать функции которые появились в ванильном меню"). A feature the game now has is not ours standing
-     * down — it is a feature we no longer have, and an absent card says that without a word. Same rule as
-     * Item Scroll on a server that forbids it; {@code MenuContent.cards} already drops the null.</p>
+     * down — it is a feature we no longer have, and an absent card says that without a word. {@code MenuContent.cards} already drops the null.</p>
      */
     public static MenuContent.Module backgroundFps() {
         //? if <1.21.2 {
@@ -48,8 +47,7 @@ public final class PerfMenu {
                 "Background FPS",
                 // This card must never be mistaken for an FPS feature, so its own subtitle says what it is
                 // NOT. Calling it a boost would be a lie, and the mod has already retracted three of those.
-                "Cap the frame rate while the game is behind another window. Zero in-game FPS — this is for "
-                        + "your battery and your fans.",
+                "Cap FPS after 500 ms in the background. The active window keeps its usual frame rate.",
                 IconGlyph.BACKGROUND_FPS,
                 () -> p.throttleWhenUnfocused, v -> { p.throttleWhenUnfocused = v; save(); },
                 // The cap only. `throttleWhenUnfocused` IS this card's master switch, so writing it here would
@@ -59,7 +57,7 @@ public final class PerfMenu {
                         // Floor 15: below that the first frame after you alt-tab back costs 1/cap and the
                         // window feels broken. Not timidity — measured.
                         new MenuContent.SliderSetting("Cap", 15f, 60f, 5f,
-                                () -> p.backgroundFps, v -> { p.backgroundFps = Math.round(v); save(); })));
+                                () -> p.backgroundFps, v -> { p.backgroundFps = Math.round(v); })));
         //?} else {
         /*return null;   // Minecraft's own InactivityFpsLimiter does this from 1.21.2 — see the javadoc.*/
         //?}

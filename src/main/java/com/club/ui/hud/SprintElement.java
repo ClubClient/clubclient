@@ -51,10 +51,12 @@ import net.minecraft.client.MinecraftClient;
  * is nothing to sprint for anyway. The chip answers for the MODULE, not for this frame's key press.</p>
  */
 public final class SprintElement extends HudElement {
-    private static final float TEXT_SIZE = 12f;
-    private static final float PAD_X = 8f;
-    private static final int CONTENT_H = 20;
+    private static final float TEXT_SIZE = 10.2f;
+    private static final float PAD_X = 6f, ICON = 12f;
+    private final com.club.ui.motion.Transition run = new com.club.ui.motion.Transition(0, .16f, com.club.ui.motion.Curves.DECELERATE);
+    private static final int CONTENT_H = 19;
     private static final String LABEL = "Sprint";
+    private static final String READY = "Auto";
 
     public SprintElement() { super("sprint"); }
     @Override public String displayName() { return "Sprint"; }
@@ -69,14 +71,10 @@ public final class SprintElement extends HudElement {
      *  "Indicator" toggle wrote to the same field from a second place). */
     @Override public boolean cfgEnabled() { return h().sprint; }
 
-    // V4: the chip is the element — capsule painted in paint(), no shared panel.
-    @Override protected float panelPadX() { return 0f; }
-    @Override protected float panelPadY() { return 0f; }
-
     /** Default: the mod's top-left stack, one line below the FPS whisper — clear of the vanilla chat
      *  and hotbar (a bottom-left default sat on top of the chat history). Movable in the editor. */
     @Override public int autoX(MinecraftClient mc) { return mc != null ? 8 : -1; }
-    @Override public int autoY(MinecraftClient mc) { return mc != null ? 148 : -1; }
+    @Override public int autoY(MinecraftClient mc) { return 31; }
 
     /**
      * In-world the chip exists only while autosprint is actually DOING something — the module is on and is
@@ -93,24 +91,30 @@ public final class SprintElement extends HudElement {
     }
 
     @Override public int[] contentSize(MinecraftClient mc, boolean live) {
-        float w = 2 * PAD_X + Ui.text().width(LABEL, Weight.MEDIUM, TEXT_SIZE);
+        float w = 2 * PAD_X + ICON + Math.max(Ui.text().width(com.club.ui.Words.text(READY), Weight.MEDIUM, TEXT_SIZE),
+                Ui.text().width(com.club.ui.Words.text(LABEL), Weight.MEDIUM, TEXT_SIZE));
         return new int[]{ Math.round(w), CONTENT_H };
     }
 
     @Override public void paint(UiContext ctx, MinecraftClient mc, float ox, float oy, float s, boolean live) {
-        float cw = 2 * PAD_X + Ui.text().width(LABEL, Weight.MEDIUM, TEXT_SIZE);
-        // The shared V4 chip ground (bg2 @ 0.55), same as the Effects/potions HUD — owner wants every chip's
-        // background at the SAME opacity (2026-07). Note: this is denser-than-before reverted; the single
-        // "Sprint" word can read faint over bright daylight grass (the v0.1.3 #8 tradeoff, accepted here).
-        HudPaint.chip(ctx, ox, oy, cw * s, CONTENT_H * s, HudPaint.CHIP_RAD * s, alpha);
+        boolean running = live && mc.player.isSprinting();
+        String label = com.club.ui.Words.text(running ? LABEL : READY);
         // The chip is only on screen while autosprint is working (see hasContent), so the one thing left to
         // report is whether the player is actually MOVING under it. Bright = running. Idle = one clear step
         // down (textMuted, NOT the near-invisible textDesc): the state must READ, not merely differ. The
         // editor's sample shows the bright state — a sample must show the element at full strength.
-        boolean running = !live || (mc != null && mc.player != null && mc.player.isSprinting());
-        int col = Color.scaleAlpha(running ? Tokens.palette().textHi() : Tokens.palette().textMuted(), alpha);
+        int col = Color.scaleAlpha(running ? Tokens.palette().textHi() : HudPaint.secondary(), alpha);
         float lh = Ui.text().lineHeight(Weight.MEDIUM, TEXT_SIZE);
-        ctx.text().draw(LABEL, ox + PAD_X * s, oy + (CONTENT_H - lh) * 0.5f * s,
-                TextStyle.of(Weight.MEDIUM, TEXT_SIZE * s, col).effect(HudPaint.textShadow(alpha)));
+        run.target(running ? 1 : 0, ctx.time());
+        float phase = com.club.ui.motion.Curves.reducedMotion() ? run.target() : run.value(ctx.time());
+        for (int i = 0; i < 2; i++) {
+            float x = ox + (PAD_X + i * 3.8f + 1.4f * phase) * s;
+            float y = oy + CONTENT_H * .5f * s;
+            int color = Color.scaleAlpha(0xFFFFB0CA, alpha * (i == 0 ? .55f + phase * .45f : 1f));
+            ctx.renderer().line(x, y - 3 * s, x + 2.8f * s, y, 1.25f * s, color);
+            ctx.renderer().line(x + 2.8f * s, y, x, y + 3 * s, 1.25f * s, color);
+        }
+        ctx.text().draw(label, ox + (PAD_X + ICON) * s, oy + (CONTENT_H - lh) * 0.5f * s,
+                TextStyle.of(Weight.MEDIUM, TEXT_SIZE * s, col).effect(HudPaint.readingEffect(s, alpha)));
     }
 }

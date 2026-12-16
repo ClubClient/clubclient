@@ -13,39 +13,13 @@ import org.joml.Matrix4f;
 
 import java.util.function.Supplier;
 
-/**
- * The duotone icons, in ONE draw call (Stage 67).
- *
- * <p>What they cost before: {@code DrawContext.drawTexturedQuad} in 1.21.1 does not batch. It runs
- * {@code Tessellator.begin} -> four vertices -> {@code BufferBuilder.end} -> {@code drawWithGlobalProgram},
- * immediately, for every sprite — a fresh buffer, a shader bind and a texture bind each time. Measured on
- * the Club HUD: ~43 us per icon, four icons a frame, 0.173 ms — 35% of everything the HUD costs, and 4 of
- * its 15 GL draws. The profiler could not even see them: they never touched our backend's counter.
- *
- * <p>Two things had to be true for this to be a batch and not a redesign:
- *
- * <ul>
- *   <li><b>One texture.</b> Every sprite carried its own baked mask, so every sprite was its own texture
- *       bind and its own draw. {@code PixelIcons} now bakes into a shared atlas and passes UVs.</li>
- *   <li><b>The tint per vertex, without losing it.</b> The old path shipped the LIFTED tint as a float
- *       uniform, and an 8-bit vertex colour cannot carry that float. So the vertex carries the RAW tint
- *       byte — exact in 8 bits — and {@code ui_icon.fsh} does the lift and the clamp, in the same two float
- *       operations the CPU used to do. The colour is the same number, not a rounded one. Only the alpha is
- *       quantised, and only while an element is fading — which is precisely what our text has always done.</li>
- * </ul>
- *
- * <p>ORDER. Icons now go out together, at the end of the pass, i.e. after text and shapes that used to be
- * drawn between them. That is invisible only if nothing drawn after an icon overlaps it — a directional
- * property, asserted for real (armour + effects, every GUI scale) by {@link DrawBoxes}. The one thing the
- * batch does NOT outlive is a CLIP: a scissor change flushes it, so an icon can never escape the rectangle
- * it was drawn inside.
- */
+/** Batches HUD sprites on the legacy render path. Each queued quad uses the pose and atlas of its owner. */
 public final class IconBatch {
     private IconBatch() {}
 
     private static final int MAX = 256;
     private static final float[] q = new float[MAX * 8];   // x0,y0,x1,y1,u0,v0,u1,v1 — pose space
-    private static final int[] col = new int[MAX];         // packed ARGB: RGB = the RAW tint, A = alpha
+    private static final int[] col = new int[MAX];         // packed ARGB
     private static int n;
     private static Identifier atlas;
 
@@ -68,7 +42,7 @@ public final class IconBatch {
     /**
      * Queue one icon. Corners are in the caller's local space and are pre-transformed by {@code mat} here,
      * exactly as the text batch does — a later matrix change must not be able to move a queued sprite.
-     * {@code argb} carries the RAW tint bytes in RGB (the shader lifts them) and the alpha in A.
+     * {@code argb} contains the sprite modulation color and alpha.
      */
     public static void quad(Identifier tex, Matrix4f mat,
                             float x0, float y0, float x1, float y1,

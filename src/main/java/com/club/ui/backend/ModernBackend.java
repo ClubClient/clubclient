@@ -181,7 +181,7 @@ public final class ModernBackend implements UiRenderer {
     @Override
     public void gradient(float x, float y, float w, float h, float radius,
                          int colorA, int colorB, Axis axis) {
-        int gradAxis = (axis == Axis.VERTICAL) ? 1 : 0;
+        int gradAxis = axis.ordinal();
         shapeWithRadii(x, y, w, h, radius, radius, radius, radius, 0f,
                 MODE_GRADIENT, colorA, colorB, gradAxis, 0f, 0f);
     }
@@ -189,6 +189,19 @@ public final class ModernBackend implements UiRenderer {
     // -------------------------------------------------------------------------
     // UiRenderer — glow / shadow  (GPU-only via shader Mode = glow)
     // -------------------------------------------------------------------------
+
+    @Override
+    public void softGradient(float x, float y, float w, float h, float radius, float feather, int a, int b) {
+        shapeWithRadii(x, y, w, h, radius, radius, radius, radius, feather,
+                MODE_GLOW, a, b, Axis.DIAGONAL.ordinal(), feather, 0f);
+    }
+
+    @Override
+    public void cloverShadow(float x, float y, float w, float h, float scale, int tint) {
+        float r = 5.5f * scale;
+        shapeWithRadii(x, y, w, h, r, r, r, r, 9f * scale,
+                MODE_CLOVER_SHADOW, tint, tint, 0, 0f, 0f);
+    }
 
     @Override
     public void glow(float x, float y, float w, float h, float radius, float size, int color) {
@@ -318,9 +331,10 @@ public final class ModernBackend implements UiRenderer {
     private static final int MODE_BORDER   = 1;
     private static final int MODE_GLOW     = 2;
     private static final int MODE_GRADIENT = 3;
+    private static final int MODE_CLOVER_SHADOW = 4;
 
     /** Returns the current accumulated opacity (1.0 when stack is empty). */
-    private float currentOpacity() {
+    @Override public float currentOpacity() {
         return (opacityTop == 0) ? 1f : opacityStack[opacityTop - 1];
     }
 

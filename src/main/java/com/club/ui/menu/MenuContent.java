@@ -27,14 +27,6 @@ public final class MenuContent {
 
     /**
      * The cards of one category, minus any that are absent right now.
-     *
-     * <p>A factory returns null when its module has no business existing here at all — today that is a
-     * module the SERVER forbids by rule ({@code com.club.policy.ServerPolicy}), where Club stands down and
-     * this client is, for that session, a build without the module. Null is not "off": an off module keeps
-     * its card and its toggle. Null means there is nothing to show and nothing to explain.</p>
-     *
-     * <p>Filtering here rather than in the factories keeps the [SEAM:cards] contract intact — one line per
-     * card, calling the module's own package, no logic in this file.</p>
      */
     private static List<Module> cards(Module... modules) {
         return java.util.Arrays.stream(modules).filter(java.util.Objects::nonNull).toList();
@@ -133,39 +125,40 @@ public final class MenuContent {
                 zoom(c),
                 screenStretch(c),
                 fullbright(c),
+                flag("Low Shield", "Lower the blocking shield to keep your view clear.", IconGlyph.VISUALS,
+                        () -> c.lowShield, v -> { c.lowShield = v; save(); }),
+                flag("Small Totem", "Reduce the totem animation and lift it above the crosshair.", IconGlyph.VISUALS,
+                        () -> c.smallTotem, v -> { c.smallTotem = v; save(); }),
+                flag("Hit Outline", "Outline a player for 10 s after the server reports damage from you. Solid blocks hide the outline.",
+                        IconGlyph.HIT_OUTLINE, () -> c.hitOutline, v -> {
+                            c.hitOutline = v;
+                            com.club.modules.hitoutline.HitOutline.clear();
+                            save();
+                        }),
                 flag("No Hurt Cam",     "Removes the red damage screen tilt.",       IconGlyph.NO_HURT_CAM, () -> c.noHurtCam,     v -> { c.noHurtCam = v; save(); }),
                 flag("No Fire Overlay", "Hides the first-person flames while burning.", IconGlyph.NO_FIRE_OVERLAY, () -> c.noFireOverlay, v -> { c.noFireOverlay = v; save(); }),
                 flag("No Bobbing",      "Stops the view bobbing as you walk.",        IconGlyph.NO_BOBBING, () -> c.noBobbing,     v -> { c.noBobbing = v; save(); }))),
-            // cards(), not List.of(): Freelook's factory returns null where the server forbids it, and
-            // List.of() throws on a null element — which would take the whole menu down with it.
-            new Category("Player", IconGlyph.PLAYER, cards(
-                hands(c),
-                toggleSprint(c),
-                // A hold module, so NO on/off toggle — see zoom(c) for the reasoning. The key is the switch.
-                com.club.modules.freelook.FreelookMenu.card())),   // null where the server forbids it
-            // Particles is the one category whose CONTENT is not cards: ClubMenuScreen renders a two-pane for
-            // it (groups on the left, per-particle On/Off on the right) — see com.club.ui.menu.ParticlesPane.
-            // The empty module list is deliberate; the rail entry, its gold accent and its icon are all this
-            // file needs to give it. Everything on by default; nothing is protected (owner).
-            new Category("Particles", IconGlyph.PARTICLES, List.of()),
+            new Category("Player", IconGlyph.PLAYER, List.of(hands(c), toggleSprint(c))),
             // PERFORMANCE STOPPED BEING A CATEGORY (owner). It briefly held three cards, but two of them —
             // Particles and Block Entities — were culls that are invisible BY CONSTRUCTION and on by default:
             // never dials a player should be tuning, so they are baked in now, with a config-only kill switch
             // (perf.cullParticles / perf.cullBlockEntities) for the one thing a toggle was ever for — ruling
             // the mod out of a suspected rendering bug in one edit. The third, Background FPS, is a REAL choice
             // (battery / fans while alt-tabbed), so it survives as a lone card in Misc below.
-            // cards(), not List.of(): a factory may return null when the server forbids its module outright
-            // (see cards() above). List.of() throws on a null element, which would take the whole menu down.
             new Category("Misc", IconGlyph.MISC, cards(
                 hudEditor(openHudEditor),
                 // [SEAM:cards] New module cards go here, one line each, calling a factory in the module's own
                 // package. This anchor must survive any refactor of this file (see docs/NEXT-PLAN.md).
-                com.club.modules.itemscroll.ItemScrollMenu.card(),   // null where the server forbids it
                 com.club.modules.perf.PerfMenu.backgroundFps(),
                 // Hiding the vanilla effect overlay behind our own is baked in now (owner: "always on, drop the
                 // card") — see MixinInGameHud, which gates on hud.potions alone.
+                new Module("Wear Alert", "One chime when armor or a held item drops to 10% durability or less.", IconGlyph.ARMOR_CHEST,
+                        () -> c.wearAlert, v -> { c.wearAlert = v; com.club.modules.alerts.DurabilityAlert.clear(); save(); },
+                        null, List.of(new ActionSetting("Test sound", () ->
+                                com.club.compat.Equip.playDurabilityAlert(MinecraftClient.getInstance())))),
                 flag("Shulker Tooltip", "Hover a shulker box to see what's inside it.", IconGlyph.SHULKER_TOOLTIP, () -> c.shulkerTooltip, v -> { c.shulkerTooltip = v; save(); }),
-                flag("Saturation",      "Shows saturation, food-restore preview and food values, like AppleSkin.", IconGlyph.SATURATION, () -> c.saturation, v -> { c.saturation = v; save(); })))
+                flag("Saturation",      "Preview hunger and saturation. Healing is estimated only in singleplayer.", IconGlyph.SATURATION, () -> c.saturation, v -> { c.saturation = v; save(); }),
+                settingsTransfer()))
         );
     }
 
@@ -195,7 +188,7 @@ public final class MenuContent {
             () -> c.animations.enabled, v -> { c.animations.enabled = v; save(); },
             // Settings only — the master switch is the CARD's (T2). Reset restores the tuning a player changed,
             // it does not decide for them whether the module runs.
-            () -> { c.animations.type = "CLASSIC"; c.animations.speed = 1f; c.animations.amplitude = 1f; save(); },
+            () -> { c.animations.speed = 1f; c.animations.amplitude = 1f; save(); },
             List.of(
                 new DropdownSetting("Type", labels,
                         () -> AnimationType.fromName(c.animations.type).ordinal(),
@@ -236,8 +229,12 @@ public final class MenuContent {
      * this card owns is the switch itself, and reset does not touch the switch (T2).
      */
     private static Module hitDistance(ClubConfig c) {
-        BoolConsumer set = v -> { c.hud.hitDistance = v; save(); };
-        return new Module("Hit Distance", "See how far away the entity under your crosshair is.",
+        BoolConsumer set = v -> {
+            c.hud.hitDistance = v;
+            if (!v) com.club.hud.HitDistanceTracker.clear();
+            save();
+        };
+        return new Module("Hit Distance", "Distance at the time of your last attack.",
             IconGlyph.HIT_DISTANCE,
             () -> c.hud.hitDistance, set, null, List.of());
     }
@@ -265,13 +262,13 @@ public final class MenuContent {
                         () -> c.hitboxes.colorA, i -> { c.hitboxes.colorA = i; save(); }),
                 new PaletteSetting("Default", com.club.combat.HitboxColors.ARGB,
                         () -> c.hitboxes.colorB, i -> { c.hitboxes.colorB = i; save(); }),
-                new SliderSetting("Line width", 1f, 4f, 0.5f,
+                new SliderSetting("Player line width", 1f, 4f, 0.5f,
                         () -> c.hitboxes.lineWidth, v -> c.hitboxes.lineWidth = v),
                 new ToggleSetting("Clean lines",
                         () -> c.hitboxes.cleanLines, v -> { c.hitboxes.cleanLines = v; save(); })));
     }
 
-    /** Fullbright is a flag module whose state must ALSO mirror into the module's static (the gamma
+    /** Fullbright is a flag module whose state must ALSO mirror into the module's static (the lightmap
      *  mixin gates on it). It is KEYED, so the panel shows a Reset — and that Reset restores the KEY and
      *  nothing else. It used to force the module OFF, which is how the owner found this bug: turn Fullbright
      *  on, open its panel, press Reset, sit in the dark (T2). */
@@ -313,12 +310,11 @@ public final class MenuContent {
             // Reset goes back to AUTO (no stretch) — resetting must never hand a non-16:9 player a
             // warped world, which "R16_9" did (Stage 59 audit). It leaves `enabled` alone: the card owns
             // on/off (T2), and AUTO already means "do not touch the projection" whether the module runs or not.
-            () -> { c.screenStretch.preset = "AUTO"; c.screenStretch.blackBars = true; save(); },
+            () -> { c.screenStretch.preset = "AUTO"; save(); },
             List.of(
                 new DropdownSetting("Preset", labels,
                         () -> StretchPreset.fromName(c.screenStretch.preset).ordinal(),
-                        i -> { c.screenStretch.preset = sp[i].name(); save(); }),
-                new ToggleSetting("Black Bars", () -> c.screenStretch.blackBars, v -> { c.screenStretch.blackBars = v; save(); })));
+                        i -> { c.screenStretch.preset = sp[i].name(); save(); })));
     }
 
     private static Module hands(ClubConfig c) {
@@ -346,5 +342,13 @@ public final class MenuContent {
         return new Module("HUD Editor", "Drag the HUD wherever you want it.", IconGlyph.HUD_EDITOR,
             null, null, null,
             List.of(new ActionSetting("Open Editor", openHudEditor)));
+    }
+
+    private static Module settingsTransfer() {
+        return new Module("Settings Transfer", "Move your Club settings between installations.", IconGlyph.MISC,
+                null, null, null, List.of(new ActionSetting("Open Transfer", () -> {
+                    MinecraftClient client = MinecraftClient.getInstance();
+                    client.setScreen(new com.club.config.SettingsTransferScreen(client.currentScreen));
+                })));
     }
 }

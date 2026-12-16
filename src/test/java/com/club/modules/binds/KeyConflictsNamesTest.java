@@ -46,6 +46,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * client jar, and cost no game and no harness run.
  */
 class KeyConflictsNamesTest {
+    @Test void plainZoomKeyDoesNotConflictWithF3Combinations() {
+        assertFalse(KeyConflicts.standalone("key.debug.crash"));
+        assertFalse(KeyConflicts.standalone("key.debug.copyLocation"));
+        assertFalse(KeyConflicts.standalone("key.club.zoom"));
+        assertTrue(KeyConflicts.standalone("key.saveToolbarActivator"));
+        assertTrue(KeyConflicts.standalone("key.debug.modifier"));
+        assertTrue(KeyConflicts.standalone("key.debug.overlay"));
+    }
+
 
     private static JsonObject vanillaEnUs() throws Exception {
         try (InputStream in = KeyConflictsNamesTest.class.getResourceAsStream("/assets/minecraft/lang/en_us.json")) {

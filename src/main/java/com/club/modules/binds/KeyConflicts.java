@@ -13,53 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 
-/**
- * What ELSE is sitting on a key — the one question this mod never asked.
- *
- * <p>Minecraft dispatches at most ONE binding per physical key: {@code KeyBinding.KEY_TO_BINDINGS} is a
- * single-winner map, rebuilt by {@code updateKeysByCode()} by re-putting every registered binding, so on
- * a collision the last one in HashMap order wins and the other never receives a press at all. Two keys
- * bound to the same physical key therefore do not "share" it — one of the two actions silently stops
- * working, and WHICH one loses depends on hash order over the whole registered binding set, i.e. on the
- * player's mod list. That is why vanilla's Controls screen paints duplicates red.</p>
- *
- * <p>Club's own actions never collide with each other ({@link HoldKeys} and {@link ModuleBinds} steal the
- * key from one another). But until now nothing in this mod ever read {@code options.allKeys}: the popover
- * would happily put Zoom on Left Shift and the player simply lost the ability to sneak, with no warning
- * anywhere in the Club UI. Zoom/Freelook themselves kept working — they poll GLFW directly (see
- * {@link com.club.util.Keys}) — so the mod never looked broken. Only the game did.</p>
- *
- * <p>We do not resolve the collision by unbinding vanilla's action behind the player's back: that would
- * trade one silent break for another. We NAME it, where the player is standing when they cause it.</p>
- *
- * <h2>Why the name is in English on a Russian client</h2>
- *
- * <p>{@code Text.translatable(kb.getTranslationKey())} resolves through the ACTIVE language, so this class
- * used to hand the popover "Сохранить инструменты" and the sheet read "Also: Сохранить инструменты" — one
- * Cyrillic string in an all-English menu, which reads as a bug because it is one. Club's UI is English
- * (owner: translations come when the mod grows), and {@link com.club.util.KeyNames} already settled the
- * same argument for KEY names in Stage 51.</p>
- *
- * <p>So vanilla's bindings are named from vanilla's own {@code en_us.json} — the copy that ships inside the
- * client jar, read straight off the classpath, once, on first use. Deriving the name from the translation key
- * instead ("key.saveToolbarActivator" → "Save Toolbar Activator") was rejected: it is a guess that happens to
- * be WRONG here — the string vanilla actually shows the player is "Save <b>Hotbar</b> Activator". A name the
- * player cannot find in their game is worse than no name.</p>
- *
- * <p><b>The cost, stated plainly.</b> The player fixes a conflict in Options → Controls, and THAT screen is
- * in their language: a Russian player reading "Save Hotbar Activator" here will not find that row by its
- * name. What saves this is that they do not have to — vanilla paints every duplicate binding red on the
- * Controls screen (see above), so the row finds THEM. The name's job in this popover is the judgement
- * ("do I care about losing that?"), which survives translation; the wayfinding is done by vanilla's own
- * red. That is a trade, not a free win, and it is the owner's call to reverse.</p>
- *
- * <p><b>Maintenance: none, and that is the point.</b> This was a hand-transcribed table until the 1.21.8 /
- * 1.21.11 ports, and the ports are what proved a transcription cannot be maintained by intent. 1.21.11
- * reworded three of the 34 entries and added 34 more; the copy was correct when written and wrong when
- * shipped, and no compiler, test, or reviewer would have said so — only a Russian player looking at an
- * English menu. Reading Mojang's own file removes the second copy, and with it the only thing that could
- * drift. A version bump now costs nothing here.</p>
- */
+/** Find a plain binding that competes for the same key. Resolve the name in the menu's language. */
 public final class KeyConflicts {
     private KeyConflicts() {}
 
@@ -131,38 +85,30 @@ public final class KeyConflicts {
                 && !k.startsWith("key.category.");
     }
 
-    /**
-     * The other action already bound to {@code boundTranslationKey}, named in English, or null when the key
-     * is Club's alone. Unbound keys never conflict.
-     */
+    // 1.21.11 exposes F3+C etc. in allKeys. The C alone does not trigger a debug chord.
+    static boolean standalone(String id) {
+        return !id.startsWith(CLUB_PREFIX) && (!id.startsWith("key.debug.")
+                || id.equals("key.debug.modifier") || id.equals("key.debug.overlay"));
+    }
+
     public static String other(String boundTranslationKey) {
-        if (boundTranslationKey == null) return null;
-        if (InputUtil.UNKNOWN_KEY.getTranslationKey().equals(boundTranslationKey)) return null;
+        if (boundTranslationKey == null || InputUtil.UNKNOWN_KEY.getTranslationKey().equals(boundTranslationKey)) return null;
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc == null || mc.options == null || mc.options.allKeys == null) return null;
         for (KeyBinding kb : mc.options.allKeys) {
-            if (kb == null || kb.isUnbound()) continue;
-            if (id(kb).startsWith(CLUB_PREFIX)) continue;
-            if (boundTranslationKey.equals(kb.getBoundKeyTranslationKey())) return name(kb);
+            if (kb == null || kb.isUnbound() || !boundTranslationKey.equals(kb.getBoundKeyTranslationKey())) continue;
+            String binding = id(kb);
+            if (!standalone(binding)) continue;
+            if (com.club.ui.Words.ru()) return Text.translatable(binding).getString();
+            String english = Vanilla.EN.get(binding);
+            return english != null ? english : Text.translatable(binding).getString();
         }
         return null;
     }
 
-    /**
-     * A binding's name for an English UI: vanilla's own English word for it, or — for a binding belonging to
-     * some OTHER mod, whose en_us we do not have — the name that mod's own game gives it.
-     *
-     * <p>That last case is the one place a non-English string can still reach the menu, and it is deliberate.
-     * We have exactly two things we could print for a third-party binding on a Russian client: the name the
-     * player's own Controls screen uses, or a de-camel-cased translation key ("key.freecam.toggle" →
-     * "Freecam Toggle") that we invented and that may match nothing anywhere. Inventing a name for a string
-     * we do not have is the failure this class exists to prevent, so we print the one the game itself uses.
-     * It is the rare branch — the conflict the player actually hits is with vanilla, on a key vanilla already
-     * owns.</p>
-     */
-    private static String name(KeyBinding kb) {
-        String en = Vanilla.EN.get(id(kb));
-        return en != null ? en : Text.translatable(id(kb)).getString();
+    public static boolean saveToolbar(String name) {
+        return "Save Hotbar Activator".equals(name)
+                || Text.translatable("key.saveToolbarActivator").getString().equals(name);
     }
 
     /**

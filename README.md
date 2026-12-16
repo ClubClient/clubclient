@@ -1,214 +1,99 @@
-<img src="docs/icon.png" width="110" align="right" alt="Club icon">
+![ClubClient 0.1.7](docs/gallery/01-ClubClient.jpg)
 
-# Club
+# ClubClient
 
-A clean, **flat** first-person utility client for Minecraft (Fabric **1.21.1**, **1.21.8** and **1.21.11**;
-a **1.21.6** build is in development and ships with 0.1.6).
-Zoom, fullbright, freelook, item scrolling, a movable HUD, custom hands & attack animations, and per-module
-hotkeys — all behind one calm menu. No glass, no glow, no clutter.
+A client-side Fabric mod for Minecraft Java **1.21.1**, **1.21.6**, **1.21.8** and **1.21.11**. Set up your HUD, pick a first-person swing and copy the parts of your profile you want to keep across instances.
 
-Open the menu with **Right Shift**.
+**Right Shift** opens the menu. Press **/** to search every category. Use the switch to toggle a module or the arrow to open its settings.
 
 [![Modrinth](https://img.shields.io/modrinth/dt/clubclient?logo=modrinth&label=Modrinth&color=00AF5C)](https://modrinth.com/mod/clubclient)
 [![Discord](https://img.shields.io/discord/1526569728850661466?logo=discord&label=Discord&color=5865F2)](https://discord.gg/kq2DYuTQnW)
 [![build](https://github.com/ClubClient/clubclient/actions/workflows/build.yml/badge.svg)](https://github.com/ClubClient/clubclient/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-![Club menu](docs/screenshots/menu.png)
+## New in [0.1.7](https://github.com/ClubClient/clubclient/releases/tag/v0.1.7)
 
-## Club is not a cheat client
+Six new swings bring the count to 12, including vanilla. Compare them on a timeline, choose from three HUD styles and undo layout edits with **Ctrl+Z**. The new menu speaks English and Russian. Wear Alert and Hit Outline are optional. Freelook and Item Scrolling have been removed.
 
-- **It never acts for you.** No killaura, no autoclicker, no auto-totem, no combat automation of any kind.
-- **It never shows you what a wall hides.** No X-ray, no ESP, no chest or spawner finders, no minimap. The
-  Target HUD will not name an entity through a block, and never names one you cannot see at all.
-- **It never reaches further than your arm.** No reach, no hitbox.
-- **It says nothing to the server your own hand doesn't.**
-
-What Club *does* change is what your own eyes get from what the game already draws: brightness, magnification,
-where the camera sits, how your HUD is laid out. Those are conveniences, not secrets — and some servers
-regulate them anyway. **Where a server's rules forbid something Club does, Club turns it off there itself**, on
-that server, with no switch for you to flip.
-
-The source is right here; you don't have to take our word for any of it. The table below is the whole mod, and
-the right-hand column is the answer to "is this a cheat".
-
-## Features
-
-This is the whole mod. Nothing is left out of this table, and the right-hand column is the answer to "is this
-a cheat" — it says the same word eighteen times.
-
-### Visuals
-
-| Module | What it does | What goes to the server |
-|---|---|---|
-| **Zoom** | Hold a key to magnify the world, 2×–8×, on a smooth eased FOV. Your look sensitivity slows with the zoom, so the world crosses the screen at one speed at any magnification. | Nothing |
-| **Fullbright** | Raises the world lightmap to maximum so you can see in the dark. Your real brightness slider and `options.txt` are never touched. | Nothing |
-| **Screen Stretch** | Render at an aspect ratio your monitor doesn't have, with optional letterbox bars. | Nothing |
-| **No Hurt Cam** | Removes the red damage screen tilt. | Nothing |
-| **No Fire Overlay** | Hides the first-person flames while you burn. | Nothing |
-| **No Bobbing** | Stops the view bobbing as you walk. | Nothing |
-
-### Player
-
-| Module | What it does | What goes to the server |
-|---|---|---|
-| **Hands** | Reposition and scale the first-person hands, each hand on its own. | Nothing |
-| **Toggle Sprint** | Holds your sprint key down for you, so you don't have to. | **Nothing of its own.** The game sends the sprint state it always sends while that key is held — Club only holds the key. |
-| **Freelook** | Hold a key to swing the camera around yourself. Your aim, your movement and every packet stay exactly where they were: it is a camera, not an aim tool. | Nothing |
-
-### Combat
-
-| Module | What it does | What goes to the server |
-|---|---|---|
-| **Animations** | Replaces the vanilla first-person swing with one of your own (Overhead / Spin / …), with speed and amplitude. Drawing only — the swing the server sees is vanilla's, at vanilla's timing. | Nothing |
-
-### Particles
-
-| Module | What it does | What goes to the server |
-|---|---|---|
-| **Particles** | Every particle the game has, in seven groups, each one switchable. All on by default; nothing is protected. A hidden particle is never created at all — not ticked, not drawn. | Nothing |
-
-### Inventory
-
-| Module | What it does | What goes to the server |
-|---|---|---|
-| **Item Scroll** | Move items by scrolling instead of clicking them one at a time. Scroll for one item, **Shift** for the stack, **Ctrl** for every stack of that type, **Shift+drag** across the slots you cross. Every gesture is rebindable. | **Slot clicks — the same ones your own hand sends, just faster.** This is the only module in Club that talks to the server at all. The protocol has no batch move, so a strict anti-cheat may rate-limit a large transfer the way it would rate-limit fast clicking. |
-
-### HUD
-
-| Element | What it does | What goes to the server |
-|---|---|---|
-| **Target** | Name and health of the living thing under your crosshair, within 4 blocks — a step past vanilla's own attack reach. Never through a block, never one you cannot see, never an armour stand. The range is fixed and is deliberately not a setting. | Nothing |
-| **Armor** | Your own armour and its durability. | Nothing |
-| **Effects** | Your own potion effects. | Nothing |
-| **Info** | Your FPS. | Nothing |
-| **Sprint** | Whether Toggle Sprint is currently on. | Nothing |
-| **HUD Editor** | Drag, snap, scale and configure every element. The HUD is the size you set it — Minecraft's GUI Scale doesn't touch it. | Nothing |
-
-### Misc
-
-| Module | What it does | What goes to the server |
-|---|---|---|
-| **Background FPS** | Caps the frame rate while the game sits behind another window — your battery and your fans, zero in-game cost. Only in the 1.21.1 build: Minecraft has done this itself since 1.21.2, so it is absent from 1.21.6, 1.21.8 and 1.21.11. | Nothing |
-| **Hide Effects** | Hides Minecraft's own potion icons. | Nothing |
-
-### Where Club stands down
-
-Some servers forbid some of this by rule, and Club keeps the rule for you rather than leaving it to you to
-remember:
-
-| Server | What is absent there |
-|---|---|
-| **Astrum** | Item Scroll, Freelook |
-| **Aormio** | Item Scroll |
-
-No card in the menu, no hotkey, nothing to toggle — on those servers this client simply *is* a build without
-the module. It is one jar, and there is no switch, because a switch you could flip is a bypass we shipped
-ourselves.
-
-### Performance
-
-Club skips drawing particles behind the camera, and block entities off-screen inside a section the game
-already decided was visible. Both are always on and baked in: they never change a pixel, so they were never
-dials worth tuning. On **1.21.11 the particle cull is gone** — the game does it itself now, and by a better
-test than ours. On **1.21.1, 1.21.6 and 1.21.8 the particle cull is still ours**: vanilla only took the job
-over at 1.21.11, and 1.21.6 is on the near side of that line.
-
-Measured **on 1.21.1**, interleaved in one session on a fixed-seed scene: **−5.3%** frame time on a normal
-machine, **−8.1%** on a CPU-bound one. Where the **GPU** is your bottleneck our own benchmark refuses to claim
-a win, and prints that it refuses. Those numbers belong to that version and that scene and nowhere else — the
-1.21.6, 1.21.8 and 1.21.11 builds have never been benched, and the 1.21.11 build no longer contains half of
-what was being measured. Run it yourself: `CLUB_BENCH=1 ./gradlew runClient`, report in [docs/bench/](docs/bench/).
-
-**Everything is keyboard-friendly**, and every toggleable module can be bound to its own **hotkey** from its
-settings popover.
-
-## Screenshots
-
-| In-world HUD | Fullbright |
-|---|---|
-| ![HUD](docs/screenshots/hud.png) | ![Fullbright](docs/screenshots/fullbright.png) |
-
-| Settings popover | HUD editor |
-|---|---|
-| ![Popover](docs/screenshots/popover.png) | ![Editor](docs/screenshots/editor.png) |
+![Search the module catalogue](docs/gallery/02-Module-Search.jpg)
 
 ## Install
 
-1. Install [Fabric Loader](https://fabricmc.net/use/) for **1.21.1**, **1.21.8** or **1.21.11**.
-2. Download [Fabric API](https://modrinth.com/mod/fabric-api) for that same version and drop it in `mods/`.
-3. Get Club from [Modrinth](https://modrinth.com/mod/clubclient) or
-   [Releases](https://github.com/ClubClient/clubclient/releases) — **one jar per Minecraft version**, named
-   for the one it is built against (`club-0.1.5+mc1.21.8.jar`). Drop it in `mods/`.
-4. Launch. Press **Right Shift** to open the menu.
+Install Java 21, [Fabric Loader](https://fabricmc.net/use/) and [Fabric API](https://modrinth.com/mod/fabric-api) for your version. Put one matching Club JAR in the instance’s `mods` folder. For example, use `club-0.1.7+mc1.21.8.jar` for Minecraft 1.21.8. The four builds target 1.21.1, 1.21.6, 1.21.8 and 1.21.11. The mod runs on the client. Check the rules of the server you play on before enabling features.
 
-Each jar declares the single Minecraft version it was built for and will not load on another. That is
-deliberate: a client that starts and then behaves strangely is worse than one that says you have the wrong
-download.
+### Finding a setting
 
-A **1.21.6** jar is being built alongside these and is not published yet; it arrives with 0.1.6.
+Open **Right Shift** and type in the search field, or press **/**. Search spans all categories and accepts the original English names. The Russian UI also searches localized labels. Use **Enter** to move from search to the first result. On a module name, **Space** toggles the feature if it has a switch, and otherwise opens it. **Enter** opens details. **Esc** first leaves the active search or editor.
 
-**1.21.7, 1.21.9 and 1.21.10 are not covered, and that is a decision rather than a gap.** Their mappings and
-Fabric API coordinates have never been measured here, and this project does not declare a version range it has
-not built against — a jar that loads and then misbehaves is worse than one that is honestly absent.
+**C** is the default hold key for Zoom. Set Zoom and the menu key in Minecraft Controls → Club. Fullbright and Toggle Sprint have optional toggle keys in their settings. The header shows the current Zoom key. An action can share a key with Minecraft, so check the warning in the module.
 
-**Requirements:** Minecraft 1.21.1 / 1.21.8 / 1.21.11 (1.21.6 from 0.1.6) · Fabric Loader ≥ 0.15 · Fabric API · Java 21.
-**Compatible with:** Sodium, Iris (shaderpacks included), Freecam — the gallery images were shot with all
-three loaded at once.
+![Preview and compare swing styles](docs/gallery/03-Animations.jpg)
 
-## Default controls
+### Modules
 
-| Action | Key |
+The catalogue has 25 entries on 1.21.6, 1.21.8 and 1.21.11. Minecraft 1.21.1 has 26, including Background FPS.
+
+| Module | What to expect |
 |---|---|
-| Open the Club menu | Right Shift |
-| Zoom (hold) | C |
-| Freelook (hold) | Left Alt |
+| **Animations** | Choose a first-person swing, change speed and amplitude, scrub the preview and compare with the original swing. Duration follows whole game ticks. |
+| **Armor** | Equipped armor with remaining durability as a count or percentage. Choose a row or column. |
+| **Background FPS** | 1.21.1 only. Limits frames after the window has been in the background for 500 ms. |
+| **FPS** | Current frame rate. The editor uses a fixed sample. |
+| **Fullbright** | Maximum brightness with the game’s gamma setting preserved. Toggling can trigger a world renderer reload. |
+| **Hands** | Set scale and offsets per hand. Click a value to reset it. Filled maps retain the game’s pose. |
+| **Hit Distance** | Optional local measurement from eye to the nearest point of the target box on an attack attempt, for up to 1.5 s. This does not confirm damage. |
+| **Hit Outline** | Off by default. A server damage event attributed to you can mark a player for 10 s. Solid walls occlude the white outline. |
+| **Hitboxes** | Style the built-in F3+B outlines. Turn on F3+B in the game to see them. |
+| **HUD Layout** | Drag, resize or hide widgets. Arrow keys move the selected widget, Shift increases the step and Ctrl+Z undoes up to 32 changes in this editor session. |
+| **Low Shield** | Lower the shield while blocking. Turn it off for the normal position. |
+| **No Bobbing** | Suppress camera movement while walking. Minecraft’s own view bobbing setting also applies. |
+| **No Fire Overlay** | Replaces first-person flames with a burning indicator while the HUD can display it. F1 intentionally hides the HUD. |
+| **No Hurt Cam** | Remove the camera tilt when taking damage. Test the horizon in the preview. |
+| **Particles** | Search particle IDs or names and hide individual effects or matching groups. Undo the last bulk change. |
+| **Saturation** | Food value, hunger and saturation preview. The healing estimate is limited to single-player conditions. |
+| **Screen Stretch** | Choose an aspect ratio. Auto leaves the image at the window ratio. |
+| **Settings Transfer** | Copy, review, merge or replace a Club profile. Review the most recent pre-import backup before restoring. |
+| **Shulker Tooltip** | Preview a shulker box’s visible contents on hover. |
+| **Small Totem** | Reduce the activation animation and move it above the crosshair. |
+| **Sprint Indicator** | Shows Auto or Sprint when Club’s automatic sprint is active. |
+| **Status Effects** | Effect icons, separate levels and remaining times. Choose a row or column. |
+| **Target Info** | Target HP rounded up under the crosshair. Absorption is excluded. |
+| **Toggle Sprint** | Automatic sprint. It yields to Minecraft when the game’s sprint toggle is active. |
+| **Wear Alert** | Off by default. One sound per tick when monitored armor or a held item crosses from above 10% to 10% or less. Includes a sound test. |
+| **Zoom** | Hold to zoom. Adjust magnification with the wheel and tune smoothing in the module. |
 
-Zoom and Freelook are rebindable in vanilla **Options → Controls → Club**. Any module can also be given a
-toggle hotkey from its settings popover in the Club menu.
+| HUD editor | Durability warning |
+| --- | --- |
+| ![HUD editor](docs/gallery/04-HUD-Editor.jpg) | ![Wear Alert](docs/gallery/05-Wear-Alert.jpg) |
 
-## Build from source
+### Profiles and recovery
 
-```bash
-./gradlew build      # jar → build/libs/club-<version>.jar
-./gradlew runClient  # launch a dev client
+Club saves to `config/club_settings.json`. Copy the profile on one installation and choose **Review clipboard** on the other. In merge mode, use the four section buttons to include or exclude HUD, modules, keys and particles. Paging through the list never limits the changes to just one page. **Apply changes** applies all selected sections. Full replacement is available for complete profiles in the current format. It includes all sections and can remove missing optional hotkeys. A merge keeps local bindings on conflict. Duplicate bindings in the incoming profile are rejected. Menu and Zoom remain Minecraft controls.
+
+An existing profile is backed up under `config/club-backups` before an import. **Review backup** opens the latest pre-import snapshot. Use full replacement for exact key removal when the snapshot supports it. For older backups, close Minecraft and copy the desired file to `config/club_settings.json` after keeping a copy of the current file.
+
+An interrupted launch, a new client crash report or a HUD failure can activate Safe Mode. The journal records what was observed and cannot establish the cause of a crash. Retry on next launch, continue with Club paused, or open the settings folder. A second instance can have read-only settings. Newer profile formats are protected from overwrite.
+
+### In-game screenshots
+
+[Menu](docs/screenshots/menu.png) · [Editor](docs/screenshots/editor.png) · [HUD and chat](docs/screenshots/hud.png) · [Wear Alert](docs/screenshots/popover.png) · [Lighting off](docs/screenshots/lighting-off.png) · [Fullbright](docs/screenshots/fullbright.png)
+
+### Building and verification
+
+Run the Gradle wrapper with JDK 21. Use a single version node for a game launch.
+
+```powershell
+.\gradlew.bat build
+.\gradlew.bat :1.21.11:runClient
+python tools/verify-jars.py
 ```
 
-Java 21 and an internet connection (for the first dependency fetch) are required.
+JARs are written to `versions/<version>/build/libs/`. See [the verification guide](docs/VERIFY.md) for disposable test worlds, reports, timings and compatibility boundaries. The optional Sodium and Iris development dependencies are scoped to 1.21.1.
 
-Club ships its own instruments, and they are not tests — they are separate programs that drive a real client:
+## Help and feedback
 
-```bash
-CLUB_HARNESS=1 ./gradlew ":1.21.6:runClient" --args="--quickPlaySingleplayer club-harness-world"  # 127/0, 35 shots
-CLUB_BENCH=1 ./gradlew runClient                                                        # ON/OFF interleaved, paired deltas
-./gradlew runClient -PclubCompat -PclubIris                                             # Sodium + Iris + Freecam
-```
-
-Name the version node (`:1.21.6:runClient`), do not run the bare task: with four Stonecutter nodes an unscoped
-`runClient` starts a client for every one of them at once, and they fight over the window focus — which reads as
-a broken feature rather than as a broken way of measuring. Each node also needs its own
-`versions/<v>/run/saves/club-harness-world`, or the client waits on the title screen forever for a world that is
-never loaded. Seed it from a LOWER version: Minecraft upgrades a world silently but stops on a modal dialog when
-asked to downgrade one, and a harness parked behind a dialog looks exactly like a harness that hung.
-
-The counts above are one measured run, not a constant: 1.21.6 asserted 127/0 and 1.21.8 126/0 on 2026-07-22, both
-with 35 screenshots. They differ because the harness only asserts what a version actually ships. Re-measure before
-quoting either.
-
-See [CONTRIBUTING.md](.github/CONTRIBUTING.md) before opening a pull request — there are six rules that will close
-one, and each was bought with a bug.
-
-## Help & bugs
-
-- **A bug** → [open an issue](https://github.com/ClubClient/clubclient/issues/new/choose). Bring your mod list
-  and `latest.log`; a conflict with the mods you already run is the usual answer.
-- **Getting it set up** → [Discord](https://discord.gg/kq2DYuTQnW), `#support`.
+[Report a bug](https://github.com/ClubClient/clubclient/issues/new/choose) with your game version, mod list and steps to reproduce it. Please remove private information from logs before sharing them. For installation help, visit [Discord](https://discord.gg/kq2DYuTQnW).
 
 ## License
 
-**MIT** — see [LICENSE](LICENSE).
-
-The UI is set in [Onest](https://github.com/simpals/onest) by Dmitri Voloshin and Andrey Kudryavtsev, used
-under the [SIL Open Font License 1.1](https://scripts.sil.org/OFL) — see
-[THIRD-PARTY-NOTICES.md](docs/THIRD-PARTY-NOTICES.md). The font files live in `tools/fonts/`; the jar carries a
-pre-rendered MSDF atlas of them. Every icon is drawn for Club.
+Club uses the [MIT license](LICENSE). The interface is set in [Onest](https://github.com/simpals/onest) by Dmitri Voloshin and Andrey Kudryavtsev, under the [SIL Open Font License 1.1](https://scripts.sil.org/OFL). See [third-party notices](docs/THIRD-PARTY-NOTICES.md) for details.

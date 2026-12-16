@@ -1,6 +1,6 @@
 # Third-party notices
 
-Club is MIT licensed (see [LICENSE](LICENSE)). It builds on the work below, which carries its own terms.
+Club is MIT licensed (see [LICENSE](../LICENSE)). It builds on the work below, which carries its own terms.
 
 ## Onest — SIL Open Font License 1.1
 
@@ -8,7 +8,7 @@ Copyright 2021 The Onest Project Authors (https://github.com/googlefonts/onest)
 Dmitri Voloshin, Andrey Kudryavtsev · https://onest.md
 
 Every glyph in Club's interface is Onest. The full licence text ships with the fonts in
-[`tools/fonts/OFL.txt`](tools/fonts/OFL.txt) and in the mod jar as `OFL_club`.
+[`tools/fonts/OFL.txt`](../tools/fonts/OFL.txt) and in the mod jar as `OFL_club`.
 
 Two things worth knowing, because the filenames do not say so:
 

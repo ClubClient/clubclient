@@ -38,18 +38,13 @@ dependencies {
 	// ---- MOD-COMPAT TESTING (runtime only, -PclubCompat) --------------------------------------
 	// Club is a client mod: the way it breaks for real people is a mixin conflict with the mods they
 	// already run. These are the ones that touch the SAME seams we do — Sodium/Iris rewrite the world
-	// render and the lightmap; Freecam and Shoulder Surfing hook Mouse/Camera, i.e. the exact call our
-	// look hook wraps. Loom remaps them for the dev runtime (dropping the production jars into
+	// render and the lightmap. Loom remaps them for the dev runtime (dropping the production jars into
 	// run/mods does NOT work — they carry intermediary refmaps and blow up in a named-mappings dev run).
-	//   ./gradlew runClient -PclubCompat        → launch with the lot
-	//   ./gradlew runClient -PclubCompat -PclubIris  → …and the shader pipeline on top
-	// (Iris/Sodium ship for PRODUCTION mappings; the 1.8.14 BETA fails to even parse its own mixins in a
-	//  dev runtime, so the compat set pins the last release. Shoulder Surfing is left out: its config
-	//  library is jar-in-jar'd and doesn't resolve here — that's its packaging, not our compatibility.)
-	if (project.hasProperty("clubCompat")) {
+	//   ./gradlew :1.21.1:runClient -PclubCompat        → launch with the lot
+	//   ./gradlew :1.21.1:runClient -PclubCompat -PclubIris  → …and the shader pipeline on top
+	// Iris/Sodium ship for production mappings, so the compatibility run pins known dev-runtime versions.
+	if (project.hasProperty("clubCompat") && project.minecraft_version == "1.21.1") {
 		modRuntimeOnly "maven.modrinth:sodium:mc1.21.1-0.6.13-fabric"
-		modRuntimeOnly "maven.modrinth:freecam:1.3.0+mc1.21.1"
-		modRuntimeOnly "maven.modrinth:cloth-config:15.0.140+fabric"   // freecam's config lib
 		if (project.hasProperty("clubIris")) {
 			modRuntimeOnly "maven.modrinth:iris:1.8.8+1.21.1-fabric"
 			// Iris ships these INSIDE its jar (jar-in-jar) and Loom does not unpack a modRuntimeOnly's
@@ -162,7 +157,7 @@ jar {
 	}
 
 	// ---- the dev instruments do not ship ---------------------------------------------------------
-	// com.club.harness.{ClubHarness,ClubBench,ClubPromo} and the Item Scroll side of the harness are
+	// com.club.harness.{ClubHarness,ClubBench,ClubPromo} are
 	// dev-only, and already inert in production (every entry point sits behind an env var and a
 	// mc.getServer() == null check). But INERT IS NOT ABSENT: they still contain changeGameMode(CREATIVE),
 	// teleport(), setBlockState() and addStatusEffect(). Club's public claim is "not a cheat client — the
@@ -190,7 +185,11 @@ jar {
 	//      keep working exactly as before. This shapes the packaged artifact only (and remapJar, which takes
 	//      its input from this task — the same route the LICENSE above rides into the shipped jar).
 	exclude "com/club/harness/**"
-	exclude "com/club/modules/itemscroll/ItemScrollHarness*.class"   // ItemScrollHarness$… nested too
+	if (project.minecraft_version == "1.21.11") {
+		// Neither legacy hook is registered in the 1.21.11 mixin list. Their targets were removed.
+		exclude "com/club/mixin/WorldRendererAccessor.class"
+		exclude "com/club/mixin/MixinParticleManager.class"
+	}
 }
 
 test {

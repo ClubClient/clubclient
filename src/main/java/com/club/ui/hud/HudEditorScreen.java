@@ -1,398 +1,402 @@
 package com.club.ui.hud;
 
+import com.club.ui.Words;
+
+import com.club.config.ArmorLayout;
 import com.club.config.ClubConfig;
-import com.club.ui.Color;
+import com.club.hud.HudSpace;
+import com.club.hud.PixelIcons;
+import com.club.ui.ClubCanvas;
 import com.club.ui.Ui;
+import com.club.ui.UiContext;
+import com.club.ui.UiRenderer;
+import com.club.ui.motion.Curves;
+import com.club.ui.motion.Transition;
 import com.club.ui.component.Component;
 import com.club.ui.component.Container;
 import com.club.ui.component.FocusManager;
+import com.club.ui.component.DuoPaint;
 import com.club.ui.component.UiContextImpl;
-import com.club.ui.UiContext;
 import com.club.ui.component.widget.Button;
 import com.club.ui.component.widget.Label;
 import com.club.ui.component.widget.Slider;
 import com.club.ui.component.widget.Toggle;
 import com.club.ui.layout.Size;
-import com.club.ui.motion.Reveal;
-import com.club.ui.motion.ValueTween;
 import com.club.ui.text.Align;
 import com.club.ui.text.TextStyle;
 import com.club.ui.theme.Tokens;
+import com.club.ui.theme.ClubSurfaces;
 import com.club.ui.theme.Typography;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.text.Text;
+
+import java.util.ArrayList;
+import java.util.List;
+
 import static org.lwjgl.glfw.GLFW.*;
 
-/**
- * Functional V2 HUD editor: drag elements (edge/center snap + optional grid), scale/toggle/configure
- * via a selection popover, persist to ClubConfig. Opened from the Club menu (Misc → HUD Editor);
- * returns to its parent screen on close.
- */
+/** Editor using the same boxes and scaled samples as the in-world HUD. */
 public final class HudEditorScreen extends Screen {
-    private final UiContextImpl uiCtx = new UiContextImpl();
-    private final FocusManager focus = new FocusManager();
-    private final long start = System.nanoTime();
-    /** Entrance fade (owner, v0.1.3 #6: the editor "буквально в один тик резко меняется"). The menu fades
-     *  its scrim in on open; the editor slammed to an opaque dark panel in a single frame. Created lazily on
-     *  the first rendered frame — {@code init()} runs before the clock is meaningful. */
-    private com.club.ui.motion.Transition entrance;
-
-    private final HudCanvas canvas = new HudCanvas(true)
-            .add(new EffectsElement()).add(new TargetElement()).add(new InfoElement()).add(new ArmorElement())
-            .add(new SprintElement()).add(new HitDistanceElement());
-    private final Pane toolbar = new Pane();
-    private float tbX, tbY, tbW, tbH;   // compact floating toolbar (top-centre overlay)
-    private final Pane popover = new Pane();
-    private int popX, popY, popW, popH;
-    private boolean hasPopover;
-    // Popover grow-in on (re)selection + eased resize; content clipped to the eased height.
-    private Reveal popReveal;
-    private final ValueTween popHTween =
-            new ValueTween(0f, Tokens.motion().durations().normal(), Tokens.motion().easings().decelerate());
-    private TextStyle stHint, stPop, stToolLabel;
-    private int pressOwner;   // which surface owns the active gesture: 0 none, 1 toolbar, 2 popover, 3 canvas
-
-    /** Harness hook: select an element by name so its selected-state affordance can be screenshotted. */
-    public void selectForHarness(String name) { canvas.selectByDisplayName(name); }
+    private final com.club.ui.ClubPointer cursor = new com.club.ui.ClubPointer();
+    private static final int PANEL_W = 234, MARGIN = 12, PAD = 11, ROW = 22;
+    private float panelTop = 68, tabsY, settingsY;
     private final Screen parent;
+    private final String initialElement;
+    private final List<HudElement> elements = List.of(new TargetElement(), new ArmorElement(), new EffectsElement(),
+            new HitDistanceElement(), new SprintElement(), new InfoElement());
+    private final int[][] occupied = new int[elements.size() + 1][4];
+    private final HudCanvas canvas = new HudCanvas(true, true);
+    private final UiContextImpl ui = new UiContextImpl();
+    private final FocusManager focus = new FocusManager();
+    private final Pane toolbar = new Pane(), settings = new Pane();
+    private final List<Label> labels = new ArrayList<>();
+    private final long start = System.nanoTime();
+    private final Button[] elementButtons = new Button[elements.size()];
+    private final Transition[] tabSelection = new Transition[elements.size()];
+    private Toggle grid;
+    private Segmented appearance;
+    private Slider sizeControl;
+    private Button reset, done;
+    private boolean confirmReset;
+    private record WidgetState(int x, int y, float scale, boolean visible) {}
+    private record Layout(java.util.List<WidgetState> widgets, java.util.Map<String, Integer> origins,
+                          int style, int armorLayout, boolean percent, boolean horizontal) {}
+    private final java.util.ArrayDeque<Layout> undo = new java.util.ArrayDeque<>();
 
-    // Toolbar Reset confirmation (Stage 35): first click arms, second executes; the arm decays.
-    private static final float RESET_ARM_HOLD = 3f;
-    private Button tbReset;
-    private boolean tbResetArmed;
-    private float tbResetArmAt;
-
-    // Last cursor position in CLUB units (fed by render each frame) — the arrow-nudge hover target
-    // resolves against it, and a cursor-follow nudge advances it (Stage 36).
-    private int lastMx, lastMy;
-
-    // ---- the Club canvas (Stage 63) — the editor edits in the same space the HUD is drawn in ----
-    private float canvasW = 960f, canvasH = com.club.ui.ClubCanvas.HEIGHT, canvasK = 1f;
-
-    private void updateCanvas() {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        canvasK = com.club.ui.ClubCanvas.scale(mc);
-        canvasW = com.club.ui.ClubCanvas.width(mc);
-        canvasH = com.club.ui.ClubCanvas.HEIGHT;
+    private Layout currentLayout() {
+        var h = hud();
+        return new Layout(elements.stream().map(e ->
+                new WidgetState(e.cfgX(), e.cfgY(), e.cfgScale(), e.cfgEnabled())).toList(),
+                new java.util.HashMap<>(h.origins), h.style, h.armorLayout, h.armorPercent, h.potionHorizontal);
     }
 
-    /** A Minecraft-unit coordinate (or delta) → Club units. */
-    private double cx(double v) { return v / canvasK; }
-    private double cy(double v) { return v / canvasK; }
-
-    private void disarmReset() {
-        tbResetArmed = false;
-        if (tbReset != null) tbReset.label("Reset").armed(false);
+    private void checkpoint() {
+        if (ClubConfig.readOnlyReason() != null) return;
+        Layout before = currentLayout();
+        if (before.equals(undo.peekLast())) return;
+        if (undo.size() == 32) undo.removeFirst();
+        undo.addLast(before);
     }
 
-    public HudEditorScreen() { this(null); }
-    public HudEditorScreen(Screen parent) { super(Text.literal("HUD Editor")); this.parent = parent; }
-    private ClubConfig.Hud h() { return ClubConfig.get().hud; }
-
-    @Override protected void init() {
-        updateCanvas();   // the toolbar is centred on the CLUB canvas, so resolve it before building it
-        canvas.onSelectionChanged = this::rebuildPopover;
-        buildToolbar();
-        rebuildPopover();
-    }
-
-    // Compact floating toolbar centred at the top: "Grid snap" [toggle]  [Reset]  [Done].
-    // A tight overlay so the whole screen underneath stays usable for positioning HUD elements.
-    // TB_TOGGLE 30×16 follows the shared Toggle widget down from 40×22 (T4) — the toolbar hard-codes its own
-    // box instead of asking measure(), so it has to be changed here too or the editor keeps the old fat pill.
-    private static final float TB_TOGGLE_W = 30, TB_TOGGLE_H = 16, TB_BTN_W = 92, TB_BTN_H = 26,
-                              TB_GAP = 12, TB_PAD = 14, TB_LABEL_W = 32;   // "Grid" (p.7) — was 66 for "Grid snap"
-    private static final float TB_RISE = 10f;   // toolbar slide-in distance on the entrance curve (owner #6)
-    private Toggle tbGrid;
-    private Button tbDone;
-
-    // The editor is a dark utility overlay — full-brand fills scream on it (owner: Done/Enabled
-    // "бросаются в глаза"). Controls take the muted-brand TOKEN (Stage 25); GHOST for buttons.
-    private static final int QUIET_ACC = Tokens.accent().accentQuiet();
-
-    // Raised utility sheet (Stage 25): toolbar + popover share the menu popover's grammar —
-    // card tone above the ground, quadratic mini-halo instead of a loud border, quiet hairline.
-    private static final int[] SHEET_HALO = {8, 6, 4, 3, 2, 1};
-    private void sheet(com.club.ui.UiRenderer r, float x, float y, float w, float h, float rad) {
-        if (Ui.backend() == Ui.Backend.MODERN) {   // Stage 26: LEGACY renders halo rings solid — gate them
-            for (int i = SHEET_HALO.length; i >= 1; i--) {
-                float s = i * 2f;
-                r.roundedRect(x - s, y - s, w + 2 * s, h + 2 * s, rad + s, Color.withAlpha(0xFF000000, SHEET_HALO[i - 1]));
+    private void undoChange() {
+        if (canvas.dragging() || pressOwner != 0 || ClubConfig.readOnlyReason() != null) return;
+        Layout current = currentLayout();
+        while (!undo.isEmpty()) {
+            Layout previous = undo.removeLast();
+            if (previous.equals(current)) continue;
+            var h = hud();
+            for (int i = 0; i < elements.size(); i++) {
+                var e = elements.get(i);
+                var state = previous.widgets.get(i);
+                e.cfgX(state.x);
+                e.cfgY(state.y);
+                setScale(e, state.scale);
+                setVisibility(e, state.visible);
             }
-        }
-        r.roundedRect(x, y, w, h, rad, Tokens.surface().surface());
-        r.border(x, y, w, h, rad, Tokens.border().thickness(), Tokens.border().defaultColor());
-    }
-
-    private void buildToolbar() {
-        toolbar.clear();
-        tbResetArmed = false;   // a rebuilt toolbar (init/resize/F11) shows the unarmed button — the
-                                // flag must match, or a click on the quiet "Reset" would fire instantly
-        tbH = 40;
-        tbW = TB_PAD + TB_LABEL_W + 8 + TB_TOGGLE_W + TB_GAP + TB_BTN_W + TB_GAP + TB_BTN_W + TB_PAD;
-        tbX = (canvasW - tbW) / 2f;
-        tbY = canvasH - tbH - 8;   // bottom-centre (owner p.6): nobody parks a HUD over the hotbar, so it's clear there
-        tbGrid = new Toggle(canvas.gridSnap()).accent(QUIET_ACC).onChange(canvas::setGridSnap);
-        // Stage 35: Reset wipes EVERY element's position — it asks first. Click 1 arms it to the
-        // soft-accent "Confirm?" (Stage 50); click 2 within the hold executes; the arm decays back in
-        // render(). Label swaps in place (fixed TB_BTN_W bounds), no toolbar rebuild.
-        tbReset = new Button("Reset").variant(Button.Variant.GHOST).accent(QUIET_ACC)
-                .onClick(() -> {
-                    if (tbResetArmed) { disarmReset(); resetPositions(); }
-                    else { tbResetArmed = true; tbResetArmAt = uiCtx.time(); tbReset.label("Confirm?").armed(true); }
-                });
-        tbDone = new Button("Done").variant(Button.Variant.GHOST).onClick(this::close);
-        layoutToolbar(0f);
-        toolbar.add(tbGrid); toolbar.add(tbReset); toolbar.add(tbDone);
-    }
-
-    /** Position the three toolbar widgets. {@code yOff} slides the whole bar for the entrance rise — the
-     *  widgets' hit-boxes ride the offset too, so a click during the ~0.28s slide still lands true. */
-    private void layoutToolbar(float yOff) {
-        float toggleX = tbX + TB_PAD + TB_LABEL_W + 8;
-        float ty = tbY + yOff;
-        float btnY = ty + (tbH - TB_BTN_H) / 2f;
-        tbGrid.layout(toggleX, ty + (tbH - TB_TOGGLE_H) / 2f, TB_TOGGLE_W, TB_TOGGLE_H);
-        tbReset.layout(toggleX + TB_TOGGLE_W + TB_GAP, btnY, TB_BTN_W, TB_BTN_H);
-        tbDone.layout(toggleX + TB_TOGGLE_W + TB_GAP + TB_BTN_W + TB_GAP, btnY, TB_BTN_W, TB_BTN_H);
-    }
-
-    // p.8: no title row (identity is the on-canvas selection outline) + tighter rows. POP_HEAD is now just
-    // the top pad above the first row; was 28 (title). POP_ROW 26→22, POP_PAD_B 8→6.
-    private static final int POP_HEAD = 8, POP_ROW = 22, POP_PAD_B = 6;
-    private final java.util.List<Label> popLabels = new java.util.ArrayList<>();
-    private float popNeeded;    // widest [label + control] row → popW grows to fit (3-way segments)
-    private boolean popClosing; // deselected: the popover plays its grow-in in reverse, then drops
-    private HudElement popSel;  // the element the current rows belong to — anchor/title while closing
-
-    /** Build the popover's rows (label + control) for the selected element. Per-frame positioning is in positionPopover(). */
-    private void rebuildPopover() {
-        HudElement sel = canvas.selected();
-        if (sel == null) {                 // deselected → reverse the reveal over the LAST rows (render drops them)
-            if (hasPopover) popClosing = true;
+            h.origins.clear();
+            h.origins.putAll(previous.origins);
+            h.style = previous.style;
+            h.armorLayout = previous.armorLayout;
+            h.armorPercent = previous.percent;
+            h.potionHorizontal = previous.horizontal;
+            init();
+            ClubConfig.save();
             return;
         }
-        // Same element rebuilt in place (e.g. the armor Layout switch hiding the Value row): keep the
-        // reveal — popHTween eases to the new height. A new/re-selection replays the grow-in instead.
-        boolean inPlace = sel == popSel && hasPopover && !popClosing;
-        popSel = sel; popClosing = false;
-        popover.clear(); popLabels.clear(); focus.clear(); hasPopover = true;
-        popNeeded = 0;
-        // Hit Distance owns its visibility on the Combat card, not here (the v0.1.3 "two switches, one pixel"
-        // rule): the editor shows it Size only, so the card toggle stays the single source of truth.
-        if (!(sel instanceof HitDistanceElement))
-            addRow("Enabled", new Toggle(sel.cfgEnabled()).accent(QUIET_ACC).onChange(v -> { setEnabled(sel, v); save(); }));
-        // Stage 29: sliders apply live (onChange) and write to disk once per gesture (onRelease).
-        addRow("Size", new Slider(sel.cfgScale(), 0.5f, 2f, 0.05f).onChange(v -> setScale(sel, v)).onRelease(this::save));
-        if (sel instanceof EffectsElement) {
-            addRow("Layout", new Segmented(new String[]{"Column", "Row"}, h().potionHorizontal ? 1 : 0,
-                    i -> { h().potionHorizontal = (i == 1); save(); }));
-        } else if (sel instanceof TargetElement) {
-            // No "Range" row (owner, v0.1.3 #10): a configurable detection distance is a soft cheat — it
-            // would let a player see a target named before they could reach it. Reach is a fixed 4 blocks in
-            // TargetHud now. The Target element keeps only its Size, like every other chip.
-        } else if (sel instanceof ArmorElement) {
-            addRow("Layout", new Segmented(new String[]{"Column", "Line"},
-                    com.club.config.ArmorLayout.fromIndex(h().armorLayout).index(),
-                    i -> { h().armorLayout = i; save(); }));
-            addRow("Value", new Segmented(new String[]{"Percent", "Count"}, h().armorPercent ? 0 : 1,
-                    i -> { h().armorPercent = (i == 0); save(); }));
+    }
+    private float confirmUntil;
+    private float scale = 1f, panelX, panelW, panelH;
+    private double mouseX, mouseY;
+    private int pressOwner;
+
+    public HudEditorScreen() { this(null); }
+
+    public HudEditorScreen(Screen parent) { this(parent, null); }
+
+    public HudEditorScreen(Screen parent, String initialElement) {
+        super(Text.literal("HUD Layout"));
+        this.parent = parent;
+        this.initialElement = initialElement;
+        elements.forEach(canvas::add);
+    }
+
+    private ClubConfig.Hud hud() { return ClubConfig.get().hud; }
+
+    @Override protected void init() {
+        HudSpace.migrate(MinecraftClient.getInstance());
+        scale = ClubCanvas.scale(MinecraftClient.getInstance());
+        toolbar.clear();
+        settings.clear();
+        canvas.finishDrag();
+        pressOwner = 0;
+        confirmReset = false;
+        grid = new Toggle(canvas.gridSnap()).onChange(canvas::setGridSnap);
+        reset = new Button(Words.text("Reset all positions…")).variant(Button.Variant.GHOST).compact().onClick(this::resetAll);
+        done = new Button(Words.text("Done")).accent(ClubSurfaces.MENU_ACCENT).variant(Button.Variant.PRIMARY).compact().onClick(this::close);
+        appearance = new Segmented(new String[]{"Clover", "Air", "Contrast"}, hud().style, i -> {
+            hud().style = i;
+            ClubConfig.save();
+        });
+        toolbar.add(appearance);
+        toolbar.add(grid);
+        toolbar.add(reset);
+        toolbar.add(done);
+        for (int i = 0; i < elements.size(); i++) {
+            HudElement element = elements.get(i);
+            elementButtons[i] = new Button(Words.ru() && element.id.equals("hitDistance") ? "Дистанция" : Words.text(element.displayName())).variant(Button.Variant.TEXT).compact()
+                    .onClick(() -> canvas.selectByDisplayName(element.displayName()));
+            tabSelection[i] = new Transition(0, .18f, Curves.DECELERATE);
+            toolbar.add(elementButtons[i]);
         }
-        popW = Math.max(150, Math.round(popNeeded) + 20);   // p.8: tighter min width + inset
-        popH = POP_HEAD + popover.children().size() * POP_ROW + POP_PAD_B;
-        if (!inPlace) popReveal = null;   // replay the grow-in ONLY for a (re)selection, never mid-edit
-    }
-
-    private void addRow(String name, Component ctrl) {
-        popLabels.add(new Label(name, Tokens.type().label()).color(Tokens.palette().textMuted()));
-        popover.add(ctrl);
-        focus.register(ctrl);
-        float cw = ctrl instanceof Slider ? 88 : ctrl.measure(10_000, 22).w(); if (cw <= 0) cw = 88;
-        popNeeded = Math.max(popNeeded,
-                Ui.text().width(name, Tokens.type().label().weight(), Tokens.type().label().size()) + 12 + cw);
-    }
-
-    /** Re-anchor the popover beside its element every frame, so it follows when the element is dragged.
-     *  Anchored to {@link #popSel} (not the live selection) — a closing popover keeps its place. */
-    private void positionPopover() {
-        if (!hasPopover) return;
-        HudElement sel = popSel;
-        if (sel == null) { hasPopover = false; popClosing = false; return; }
-        // Anchor to the element's top-left (invariant under scaling) and place the popover ABOVE the element,
-        // or BELOW when there's no room above. popX never depends on the element's width, so dragging the Size
-        // slider neither shifts the slider (no feedback jitter) nor lets the growing element overlap the popover.
-        int ex = (int) sel.xLeft(), ey = (int) sel.yTop(), eh = (int) sel.height();
-        popX = Math.max(8, Math.min(ex, width - popW - 8));
-        int above = ey - popH - 8;
-        popY = above >= 8 ? above : Math.max(8, Math.min(height - popH - 8, ey + eh + 8));
-        int ix = popX + 10, iw = popW - 20, y = popY + POP_HEAD;   // p.8: tighter inset (12→10)
-        var ctrls = popover.children();
-        for (int i = 0; i < ctrls.size(); i++) {
-            Component ctrl = ctrls.get(i);
-            if (i < popLabels.size()) popLabels.get(i).layout(ix, y + 2, iw, 14);
-            com.club.ui.layout.Size cm = ctrl.measure(iw, 20);
-            float cw = ctrl instanceof Slider ? 88 : cm.w(); if (cw <= 0) cw = 88;
-            // The row is a 20px lane (p.8: 22→20). The control took its WIDTH from measure() but had its
-            // HEIGHT pinned to the full lane — so shrinking the shared Toggle (T4) narrowed this popover's
-            // switch and left it 20 tall: half a fix, and a stretched pill. A control that measures SHORTER
-            // than the lane now keeps its own height and centres in it; anything lane-height or taller (the
-            // slider, the segments) is unchanged.
-            float ch = cm.h() > 0f ? Math.min(20f, cm.h()) : 20f;
-            ctrl.layout(ix + iw - cw, y + (20f - ch) / 2f, cw, ch);
-            y += POP_ROW;
+        canvas.onSelectionChanged = this::rebuildSettings;
+        if (initialElement != null && canvas.selected() == null) {
+            for (HudElement element : elements)
+                if (element.id.equals(initialElement)) canvas.selectByDisplayName(element.displayName());
         }
+        rebuildSettings();
     }
 
-    private void setEnabled(HudElement e, boolean v) {
-        if (e instanceof EffectsElement) h().potions = v;
-        else if (e instanceof TargetElement) h().target = v;
-        else if (e instanceof ArmorElement) h().armor = v;
-        else if (e instanceof SprintElement) h().sprint = v;
-        else if (e instanceof HitDistanceElement) h().hitDistance = v;   // no Enabled row here, but never fall through to Info
-        else h().info = v;
-    }
-    private void setScale(HudElement e, float v) {
-        if (e instanceof EffectsElement) h().potionScale = v;
-        else if (e instanceof TargetElement) h().targetScale = v;
-        else if (e instanceof ArmorElement) h().armorScale = v;
-        else if (e instanceof SprintElement) h().sprintScale = v;
-        else if (e instanceof HitDistanceElement) h().hitDistanceScale = v;
-        else h().infoScale = v;
-    }
-    private void save() { ClubConfig.save(); }
-
-    private void resetPositions() {
-        ClubConfig.Hud c = h();
-        c.potionX = 8; c.potionY = 70; c.targetX = -1; c.targetY = -1; c.infoX = 8; c.infoY = 120; c.armorX = 8; c.armorY = 8;
-        c.sprintX = -1; c.sprintY = -1;
-        c.hitDistanceX = -1; c.hitDistanceY = -1;
-        save(); canvas.clearSelection(); rebuildPopover();
+    private void resetAll() {
+        if (!confirmReset) {
+            confirmReset = true;
+            confirmUntil = ui.time() + 3;
+            reset.label(Words.text("Reset all positions?")).armed(true);
+            return;
+        }
+        cancelReset();
+        for (HudElement element : elements) resetPosition(element);
+        ClubConfig.save();
     }
 
-    @Override public void render(DrawContext dc, int mxMc, int myMc, float d) {
-        // The editor draws in CLUB units, like the HUD it edits and the menu it was opened from (Stage 63).
-        // It used to work in Minecraft's GUI units — so the editor and the in-world HUD disagreed about how
-        // big a pixel is, and every position you dragged came out a different size once you closed it.
-        MinecraftClient mc = MinecraftClient.getInstance();
-        canvasK = com.club.ui.ClubCanvas.scale(mc);
-        canvasW = com.club.ui.ClubCanvas.width(mc);
-        canvasH = com.club.ui.ClubCanvas.HEIGHT;
-        int mx = (int) Math.round(mxMc / canvasK), my = (int) Math.round(myMc / canvasK);
+    private void cancelReset() {
+        confirmReset = false;
+        reset.label(Words.text("Reset all positions…")).armed(false);
+    }
 
-        com.club.compat.Mtx.push(dc);
-        com.club.compat.Mtx.scale(dc, canvasK);
-        Ui.beginFrame(dc, canvasK);
-        try {
-        com.club.hud.PixelIcons.set(dc);   // duotone icons draw through this DrawContext
-        var r = Ui.renderer(); Typography ty = Tokens.type();
-        if (stHint == null) initStyles();
-        uiCtx.setTime((System.nanoTime() - start) / 1_000_000_000f);
+    private static void resetPosition(HudElement element) {
+        ClubConfig.get().hud.origins.remove(element.id);
+        int start = "info".equals(element.id) ? 8 : -1;
+        element.cfgX(start);
+        element.cfgY(start);
+    }
 
-        // Entrance: the dark ground fades IN over the world instead of snapping opaque in one frame. The
-        // world shows through during the ~0.28s ramp, so opening the editor reads as a transition, not a cut
-        // (owner #6). The toolbar rides a small rise on the same curve. No content alpha (text does not fade
-        // through pushOpacity in this stack — Stage 9); the scrim reveal alone carries it.
-        float entranceNow = uiCtx.time();
-        if (entrance == null)
-            entrance = new com.club.ui.motion.Transition(0f, Tokens.motion().durations().normal(),
-                    Tokens.motion().easings().decelerate());
-        entrance.target(1f, entranceNow);
-        float ep = entrance.value(entranceNow);
-        // Ground: opened FROM a screen (the menu — already dark with its scrim) → snap it opaque so the
-        // menu→editor handoff never flashes the bright world for a frame (owner, pack 4 #4: "на миг наше
-        // меню закрывается, будто мигает"). Opened straight over the world (no parent) → fade it in. Either
-        // way the toolbar still rides the entrance slide below.
-        float groundA = parent != null ? 1f : ep;
-        r.rect(0, 0, canvasW, canvasH, Color.scaleAlpha(0xFF0A0E15, groundA));
+    private void rebuildSettings() {
+        if (confirmReset) cancelReset();
+        settings.clear();
+        sizeControl = null;
+        labels.clear();
+        focus.clear();
+        for (Button button : elementButtons) focus.register(button);
+        focus.register(appearance);
+        focus.register(grid);
+        focus.register(reset);
+        focus.register(done);
 
-        canvas.setScreen(Math.round(canvasW), Math.round(canvasH));
-        canvas.layoutFromConfig(mc);
-        // No watermark in the editor (owner p.5): the CLUB logo/title/version blocked the view and served
-        // nothing here. The crosshair reference stays.
-        Decals.crosshair(uiCtx, Math.round(canvasW), Math.round(canvasH));
+        HudElement selected = canvas.selected();
+        if (selected == null) return;
 
-        // armed Reset decays back to the quiet ghost when the hold expires (Stage 35)
-        if (tbResetArmed && uiCtx.time() - tbResetArmAt > RESET_ARM_HOLD) disarmReset();
+            addRow("Visible", new Toggle(selected.cfgEnabled()).onChange(v -> {
+                setVisibility(selected, v);
+                ClubConfig.save();
+            }));
+        sizeControl = new Slider(selected.cfgScale(), .5f, 2f, .05f).onChange(v -> setScale(selected, v))
+                .onRelease(ClubConfig::save);
+        addRow("Size", sizeControl);
+        if (selected instanceof ArmorElement) {
+            addRow("Value", new Segmented(new String[]{"Percent", "Count"}, hud().armorPercent ? 0 : 1, i -> {
+                hud().armorPercent = i == 0;
+                ClubConfig.save();
+            }));
+            addRow("Layout", new Segmented(new String[]{"Row", "Column"}, 1 - ArmorLayout.fromIndex(hud().armorLayout).index(), i -> {
+                hud().armorLayout = 1 - i;
+                ClubConfig.save();
+            }));
+        } else if (selected instanceof EffectsElement) {
+            addRow("Layout", new Segmented(new String[]{"Row", "Column"}, hud().potionHorizontal ? 0 : 1, i -> {
+                hud().potionHorizontal = i == 0;
+                ClubConfig.save();
+            }));
+        }
+        Button resetPosition = new Button(Words.ru() ? Words.text("Reset position") : "Reset " + selected.displayName() + " position").variant(Button.Variant.GHOST).compact().onClick(() -> {
+            resetPosition(selected);
+            ClubConfig.save();
+        });
+        settings.add(resetPosition);
+        focus.register(resetPosition);
+    }
 
-        lastMx = mx; lastMy = my;   // arrow-nudge hover target resolves against this (Stage 36)
-        canvas.mouseMoved(mx, my);
-        canvas.render(uiCtx);
+    private void addRow(String name, Component control) {
+        labels.add(new Label(Words.text(name), Typography.CONTROL).color(Tokens.palette().textMuted()).ellipsize(true));
+        settings.add(control);
+        focus.register(control);
+    }
 
-        // compact floating toolbar at the BOTTOM — slides UP into place on the same entrance curve the ground
-        // fades on, so the editor ASSEMBLES rather than snapping whole. At ep=0 it sits TB_RISE below its
-        // resting line; at ep=1 the offset is zero.
-        float tbYOff = (1f - ep) * TB_RISE;
-        layoutToolbar(tbYOff);
-        float tby = tbY + tbYOff;
-        float tbR = Tokens.radius().md();
-        sheet(r, tbX, tby, tbW, tbH, tbR);
-        uiCtx.text().draw("Grid", tbX + TB_PAD, tby + (tbH - ty.label().lineHeight()) / 2f, stToolLabel);
-        toolbar.mouseMoved(mx, my); toolbar.render(uiCtx);
+    private void layout(MinecraftClient mc) {
+        float canvasWidth = ClubCanvas.width(mc);
+        panelW = Math.min(PANEL_W, canvasWidth - 2 * MARGIN);
+        canvas.setScreen(Math.round(canvasWidth), ClubCanvas.heightI());
+        canvas.layoutFromConfig(mc, true);
+        panelH = 160 + (canvas.selected() == null ? 0 : 48 + ROW * labels.size());
+        if (pressOwner == 0 || panelX < MARGIN) placePanel(Math.round(canvasWidth));
+        tabsY = panelTop + 34;
+        settingsY = tabsY + 75;
+        float tabW = (panelW - 2 * PAD) / 3;
+        for (int i = 0; i < elementButtons.length; i++) {
+            elementButtons[i].layout(panelX + PAD + (i % 3) * tabW, tabsY + (i / 3) * 20, tabW, 20);
+        }
+        done.layout(panelX + panelW - PAD - 42, panelTop + 6, 42, 18);
+        appearance.layout(panelX + PAD + 53, tabsY + 46, panelW - PAD * 2 - 53, 21);
 
-        // hint, tucked directly ABOVE the bottom toolbar (owner p.6) — out of the way of element positioning
-        uiCtx.text().draw("Left-drag to move · Right-click for settings",
-                canvasW / 2f, tby - ty.label().lineHeight() - 4, stHint);
-
-        // popover — compact, re-anchored each frame; grows in on selection, plays the reveal in
-        // reverse on deselection (dropped only once fully collapsed), content clipped to the eased height
-        positionPopover();
-        // The TOOLBAR is a no-go zone for element dragging: an element parked under it is un-grabbable (the
-        // toolbar eats the click), and the toolbar is ALWAYS there — that is the trap the owner hit (pack 4 #6).
-        // The settings popover is NOT reserved: it follows its own selected element as you drag it, so reserving
-        // it would fight that drag; and it closes on deselect, so nothing stays stuck under it.
-        canvas.setReserved(new int[][]{ {(int) tbX, (int) tbY, (int) tbW, (int) tbH} });
-        canvas.unstickReserved();   // free any element parked under the toolbar before this constraint existed (#1)
-        if (hasPopover) {
-            float now = uiCtx.time();
-            if (popReveal == null) { popReveal = new Reveal(Tokens.motion().durations().normal(), Tokens.motion().easings().decelerate(), now); popHTween.snap(popH, now); }
-            if (popClosing) popReveal.close(now);
-            popHTween.set(popH, now);
-            if (popClosing && popReveal.gone(now)) {
-                // fully collapsed → really drop; focus MUST clear too, or the invisible widgets keep
-                // eating Space/arrow keys and silently editing the deselected element
-                hasPopover = false; popClosing = false; popReveal = null;
-                popover.clear(); popLabels.clear(); popSel = null; focus.clear();
-            } else {
-                float drawnH = Math.max(1f, popHTween.get(now) * popReveal.progress(now));
-                sheet(r, popX, popY, popW, drawnH, Tokens.radius().md());
-                r.pushClip(popX, popY, popW, drawnH);
-                // p.8: no title row — the selected element's on-canvas outline already says which chip this is.
-                for (Label l : popLabels) l.render(uiCtx);
-                popover.mouseMoved(mx, my); popover.render(uiCtx);
-                r.popClip();
+        float footer = settingsY;
+        if (canvas.selected() != null) {
+            sizeControl.syncValue(canvas.selected().cfgScale());
+            float y = settingsY + 22;
+            float available = Math.min(130, (panelW - 2 * PAD) * .63f);
+            for (int i = 0; i < labels.size(); i++) {
+                labels.get(i).layout(panelX + PAD, y + 5, panelW - 2 * PAD - available - 6, 12);
+                Component control = settings.children().get(i);
+                Size size = control.measure(available, 22);
+                float cw = Math.min(available, Math.max(26, size.w())), ch = Math.min(22, size.h());
+                control.layout(panelX + panelW - PAD - cw, y + (ROW - ch) / 2, cw, ch);
+                y += ROW;
             }
+
+            settings.children().getLast().layout(panelX + PAD, y + 2, panelW - 2 * PAD, 20);
+            footer = y + 26;
         }
+        grid.layout(panelX + PAD + 31, footer + 11, 46, 14);
+        reset.layout(panelX + panelW - PAD - 119, footer + 6, 119, 22);
+    }
+
+    // The preview always keeps its in-game coordinates. Only the editor moves.
+    private void placePanel(int width) {
+        int n = 0;
+        var selected = canvas.selected();
+        for (var element : elements) {
+            if (element.width() <= 0 || element.height() <= 0) continue;
+            int[] rect = occupied[n];
+            rect[0] = (int)element.xLeft() - 9;
+            rect[1] = (int)element.yTop() - 9;
+            rect[2] = (int)element.width() + 18;
+            rect[3] = (int)element.height() + 18;
+            if (element == selected) { occupied[n] = occupied[0]; occupied[0] = rect; }
+            n++;
+        }
+        var sidebar = canvas.sidebar();
+        int widgets = n;
+        if (sidebar != null) {
+            var rect = occupied[n++];
+            rect[0] = sidebar[0] - 8; rect[1] = sidebar[1] - 8;
+            rect[2] = sidebar[2] + 16; rect[3] = sidebar[3] + 16;
+        }
+        // Try both edges before moving into the play area. Preserve the active side when possible.
+        int left = MARGIN, right = width - MARGIN - (int)panelW;
+        int first = panelX > width / 2f ? right : left, other = first == left ? right : left;
+        int w = (int)panelW, h = (int)panelH;
+        int[] pos = HudSnap.nearestFree(first, 68, w, h, width, ClubCanvas.heightI(), MARGIN, occupied, n);
+        if (pos == null || pos[0] != first || pos[1] != 68) {
+            int[] alternate = HudSnap.nearestFree(other, 68, w, h, width, ClubCanvas.heightI(), MARGIN, occupied, n);
+            if (alternate != null && alternate[0] == other && alternate[1] == 68) pos = alternate;
+        }
+        if (pos == null && sidebar != null)
+            pos = HudSnap.nearestFree(first, 68, w, h, width, ClubCanvas.heightI(), MARGIN, occupied, widgets);
+        if (pos == null && selected != null && selected.width() > 0)
+            pos = HudSnap.nearestFree(first, 68, w, h, width, ClubCanvas.heightI(), MARGIN, occupied, 1);
+        panelX = pos == null ? first : pos[0];
+        panelTop = pos == null ? 68 : pos[1];
+    }
+
+    public boolean sampleAtSavedPosition(String id) {
+        var e = canvas.visibleElement(id);
+        return e != null && e.yTop() == e.cfgY() && e.xLeft() == e.cfgX();
+    }
+
+    public boolean panelClearsSelection() {
+        var selected = canvas.selected();
+        return selected != null && selected.width() > 0 && (panelX + panelW <= selected.xLeft()
+                || panelX >= selected.xLeft() + selected.width() || panelTop + panelH <= selected.yTop()
+                || panelTop >= selected.yTop() + selected.height());
+    }
+
+    private static void panel(UiRenderer renderer, float x, float y, float w, float h) {
+        ClubSurfaces.panel(renderer, x, y, w, h, 8, true);
+    }
+
+    private void label(String value, float x, float y, Typography.Role role, int color) {
+        ui.text().draw(Words.text(value), x, y, TextStyle.of(role.weight(), role.size(), color));
+    }
+
+    @Override public void render(DrawContext dc, int mx, int my, float tickDelta) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        ui.setTime((System.nanoTime() - start) / 1_000_000_000f);
+        scale = ClubCanvas.scale(mc);
+        mouseX = mx / scale;
+        mouseY = my / scale;
+        if (confirmReset && ui.time() > confirmUntil) {
+            cancelReset();
+        }
+        com.club.compat.Mtx.push(dc);
+        com.club.compat.Mtx.scale(dc, scale);
+        Ui.beginFrame(dc, scale);
+        try {
+            PixelIcons.set(dc);
+            layout(mc);
+            var r = ui.renderer();
+            var palette = Tokens.palette();
+            if (canvas.dragging() || canvas.gridSnap()) canvas.drawZones(ui);
+            canvas.mouseMoved(mouseX, mouseY);
+            canvas.render(ui);
+
+            if (!canvas.dragging()) {
+                panel(r, panelX, panelTop, panelW, panelH);
+                label("HUD · Preview", panelX + PAD, panelTop + 6, Typography.PANEL_TITLE, palette.textHi());
+                r.rect(panelX + PAD, tabsY - 4, panelW - 2 * PAD, 1, Tokens.border().defaultColor());
+                for (int i = 0; i < elementButtons.length; i++) {
+                    Button button = elementButtons[i];
+                    Transition selection = tabSelection[i];
+                    selection.target(elements.get(i) == canvas.selected() ? 1 : 0, ui.time());
+                    float t = selection.value(ui.time());
+                    if (t > 0) {
+                        r.roundedRect(button.xLeft() + 1, button.yTop() + 1, button.width() - 2, 18, 4,
+                                com.club.ui.Color.scaleAlpha(ClubSurfaces.MENU_SELECTED, t));
+                        r.roundedRect(button.xLeft() + button.width() / 2 - 12 * t, button.yTop() + 18,
+                                24 * t, 1.5f, .75f, ClubSurfaces.MENU_ACCENT);
+                    }
+                }
+                label("HUD style", panelX + PAD, tabsY + 50, Typography.CONTROL, palette.textMuted());
+                float footer = grid.yTop() - 11;
+                r.rect(panelX + PAD, footer, panelW - 2 * PAD, 1, Tokens.border().defaultColor());
+                label("Grid", panelX + PAD, grid.yTop() + 1, Typography.CONTROL, palette.textMuted());
+                var hint = TextStyle.of(Typography.NOTE.weight(), Typography.NOTE.size(), palette.textMuted());
+                ui.text().drawWrapped(Words.text(ClubConfig.readOnlyReason() == null ? "Drag / arrows · Shift ×8 · Ctrl+Z undo" : "Read-only profile · editing disabled"),
+                        panelX + PAD, footer + 32, panelW - 2 * PAD, hint);
+                toolbar.mouseMoved(mouseX, mouseY);
+                toolbar.render(ui);
+                HudElement selected = canvas.selected();
+                if (selected != null) {
+                    r.rect(panelX + PAD, settingsY, panelW - 2 * PAD, .65f, ClubSurfaces.RULE);
+                    label(selected.displayName(), panelX + PAD, settingsY + 5, Typography.CONTROL, palette.textHi());
+                    for (Label label : labels) label.render(ui);
+
+                    if (selected.width() <= 0)
+                        label("Reduce size to fit", panelX + 115, settingsY + 4, Typography.NOTE, palette.stateWarn());
+                    settings.mouseMoved(mouseX, mouseY);
+                    settings.render(ui);
+                }
+            }
+            cursor.paint(dc, mx / scale, my / scale, false);
         } finally {
-            Ui.endFrame();   // submit the batched shapes — nothing else will (Stage 61)
-            com.club.compat.Mtx.pop(dc);
+            try { Ui.endFrame(); }
+            finally { com.club.compat.Mtx.pop(dc); }
         }
     }
 
-    private String titleOf(HudElement e) { return e.displayName() + " HUD"; }
-    private void initStyles() {
-        Typography t = Tokens.type();
-        stHint  = TextStyle.of(t.label().weight(), t.label().size(), Tokens.palette().textDesc()).align(Align.CENTER);
-        stPop   = TextStyle.of(t.body().weight(), t.body().size(), Tokens.palette().textHi());
-        stToolLabel = TextStyle.of(t.label().weight(), t.label().size(), Tokens.palette().textMuted());
-    }
+    @Override public void renderBackground(DrawContext dc, int x, int y, float d) {}
 
-    @Override public void renderBackground(DrawContext dc, int mx, int my, float d) { }
-
-    // input: toolbar + popover widgets first (capture), then canvas drag
-    // Route the whole gesture (press→drag→release) to ONE owner so a popover/toolbar click never reaches
-    // the canvas (which would otherwise deselect and close the popover on every control click).
-    //
-    // Mouse coordinates arrive in MINECRAFT units and everything below them lives on the Club canvas, so
-    // they are converted at the boundary (Stage 63) — every one of them, including the drag DELTAS: a drag
-    // measured in the wrong space is an element that lags or races the cursor by exactly the ratio between
-    // the two, which is the kind of bug that gets reported as "the HUD editor feels weird".
-    //
-    // 1.21.9 rewrote Element's input: (x, y, button) became a Click record and (key, scancode, mods) a
-    // KeyInput. Club's OWN component tree (toolbar/popover/canvas/focus) keeps the old shape — it is our
-    // interface, not Minecraft's — so the change stops at this boundary. Each handler below is Club's, with
-    // the vanilla signature adapted on top of it, and the order is unchanged: ours first, super last.
+    /** In-game instrumentation selects elements through the same editor state as the toolbar. */
+    public void selectForHarness(String name) { canvas.selectByDisplayName(name); }
 
     //? if <1.21.9 {
     @Override public boolean mouseClicked(double mxMc, double myMc, int b) {
@@ -424,158 +428,194 @@ public final class HudEditorScreen extends Screen {
     }*/
     //?}
 
-    private boolean onMouseClicked(double mxMc, double myMc, int b) {
-        double mx = cx(mxMc), my = cy(myMc);
-        focus.clickFocus(mx, my);
-        if (toolbar.mouseClicked(mx, my, b)) { pressOwner = 1; return true; }
-        if (hasPopover && !popClosing && mx >= popX && mx <= popX + popW && my >= popY && my <= popY + popH) { popover.mouseClicked(mx, my, b); pressOwner = 2; return true; }
-        // p.9: settings open ⇒ NO hud dragging. Left-click on empty closes the popover; left-click on a chip
-        // is swallowed so nothing starts dragging. (Right-click still falls through to open/switch/close.)
-        // With the element frozen while open, positionPopover no longer flip-flops above↔below — the jump dies.
-        if (hasPopover && !popClosing && b == 0) {
-            if (canvas.elementAt(mx, my) == null) canvas.clearSelection();   // fires onSelectionChanged → animated close
-            pressOwner = 0;
+    private boolean onMouseClicked(double mx, double my, int button) {
+        if (pressOwner != 0 || !Double.isFinite(mx) || !Double.isFinite(my)) return true;
+        double x = mx / scale, y = my / scale;
+        if (ClubConfig.readOnlyReason() != null) {
+            if (x >= done.xLeft() && x <= done.xLeft() + done.width() && y >= done.yTop() && y <= done.yTop() + done.height()) close();
             return true;
         }
-        if (canvas.mouseClicked(mx, my, b)) { pressOwner = 3; return true; }
+        if (confirmReset && !(x >= reset.xLeft() && x < reset.xLeft() + reset.width()
+                && y >= reset.yTop() && y < reset.yTop() + reset.height())) cancelReset();
+        if (button == 0) checkpoint();
+        focus.clickFocus(x, y);
+        if (toolbar.mouseClicked(x, y, button)) { if (button == 0) pressOwner = 1; return true; }
+        if (x >= panelX && x <= panelX + panelW && y >= panelTop && y <= panelTop + panelH) {
+            settings.mouseClicked(x, y, button);
+            if (button == 0) pressOwner = 2;
+            return true;
+        }
+        if (canvas.mouseClicked(x, y, button)) { if (button == 0) pressOwner = 3; return true; }
         pressOwner = 0;
         return false;
     }
-    private boolean onMouseReleased(double mxMc, double myMc, int b) {
-        double mx = cx(mxMc), my = cy(myMc);
-        int owner = pressOwner; pressOwner = 0;
+
+    private boolean onMouseReleased(double mx, double my, int button) {
+        if (button != 0) return false;
+        int owner = pressOwner;
+        pressOwner = 0;
         return switch (owner) {
-            case 1 -> toolbar.mouseReleased(mx, my, b);
-            case 2 -> popover.mouseReleased(mx, my, b);
-            case 3 -> canvas.mouseReleased(mx, my, b);
+            case 1 -> toolbar.mouseReleased(mx / scale, my / scale, button);
+            case 2 -> settings.mouseReleased(mx / scale, my / scale, button);
+            case 3 -> canvas.mouseReleased(mx / scale, my / scale, button);
             default -> false;
         };
-    }
-    private boolean onMouseDragged(double mxMc, double myMc, int b, double dxMc, double dyMc) {
-        double mx = cx(mxMc), my = cy(myMc), dx = cx(dxMc), dy = cy(dyMc);
-        return switch (pressOwner) {
-            case 1 -> toolbar.mouseDragged(mx, my, b, dx, dy);
-            case 2 -> popover.mouseDragged(mx, my, b, dx, dy);
-            case 3 -> canvas.mouseDragged(mx, my, b, dx, dy);
-            default -> false;
-        };
-    }
-    private boolean onKeyPressed(int k, int scan, int mods) {
-        if (k == GLFW_KEY_ESCAPE) { close(); return true; }
-        if (k == GLFW_KEY_TAB) { if ((mods & GLFW_MOD_SHIFT) != 0) focus.previous(); else focus.next(); return true; }
-        if (focus.keyPressed(k, scan, mods)) return true;   // a focused popover control (slider arrows) wins
-        return nudgeSelected(k, mods);
     }
 
-    /** Arrow-nudge (Stage 32; hover-first + magnet since Stage 36): point at a HUD element and tap
-     *  arrows — the HOVERED element moves 1px per press (Shift = the 8px grid step) with the drag's
-     *  edge/centre magnetism and guide lines ({@link HudCanvas#keyNudge}). The OS cursor rides the
-     *  element (same applied delta, magnet jumps included), so the hover never slips off mid-nudge.
-     *  With nothing hovered, the selected element (open popover) still nudges — cursor stays put. */
-    private boolean nudgeSelected(int k, int mods) {
-        int dx = k == GLFW_KEY_LEFT ? -1 : k == GLFW_KEY_RIGHT ? 1 : 0;
-        int dy = k == GLFW_KEY_UP   ? -1 : k == GLFW_KEY_DOWN  ? 1 : 0;
-        if (dx == 0 && dy == 0) return false;
-        if (canvas.dragging()) return true;   // a held drag owns the element AND the guide lines — arrows wait
-        // The hover hit-test must not look THROUGH the floating overlays: a cursor resting on the
-        // popover/toolbar hovers nothing (click routing agrees) — the selected element still nudges.
-        HudElement hover = overOverlay(lastMx, lastMy) ? null : canvas.elementAt(lastMx, lastMy);
-        HudElement target = hover != null ? hover : canvas.selected();
-        if (target == null) return false;
-        int step = (mods & GLFW_MOD_SHIFT) != 0 ? HudCanvas.GRID_STEP : 1;
-        int[] applied = canvas.keyNudge(target, dx * step, dy * step, uiCtx.time());
-        if (applied[0] != 0 || applied[1] != 0) {
-            save();
-            if (target == hover) {   // cursor rides the element so it can't slip off
-                moveCursorBy(applied[0], applied[1]);
-                lastMx += applied[0]; lastMy += applied[1];
-            }
+    private boolean onMouseDragged(double mx, double my, int button, double dx, double dy) {
+        double x = mx / scale, y = my / scale;
+        return switch (pressOwner) {
+            case 1 -> toolbar.mouseDragged(x, y, button, dx / scale, dy / scale);
+            case 2 -> settings.mouseDragged(x, y, button, dx / scale, dy / scale);
+            case 3 -> canvas.mouseDragged(x, y, button, dx / scale, dy / scale);
+            default -> false;
+        };
+    }
+
+    private boolean onKeyPressed(int key, int scan, int mods) {
+        if (confirmReset && (focus.focused() != reset || (key != GLFW_KEY_ENTER && key != GLFW_KEY_SPACE))) {
+            cancelReset();
+            if (key == GLFW_KEY_ESCAPE) return true;
         }
+        if (key == GLFW_KEY_ESCAPE) { close(); return true; }
+        if (ClubConfig.readOnlyReason() != null) return true;
+        if (key == GLFW_KEY_TAB) {
+            if ((mods & GLFW_MOD_SHIFT) == 0) focus.next(); else focus.previous();
+            return true;
+        }
+        if (key == GLFW_KEY_Z && (mods & GLFW_MOD_CONTROL) != 0) {
+            undoChange();
+            return true;
+        }
+        if (pressOwner == 0) checkpoint();
+        if (focus.keyPressed(key, scan, mods)) return true;
+        if ((focus.focused() instanceof Slider || focus.focused() instanceof Segmented)
+                && (key == GLFW_KEY_UP || key == GLFW_KEY_DOWN)) return true;
+        int dx = key == GLFW_KEY_LEFT ? -1 : key == GLFW_KEY_RIGHT ? 1 : 0;
+        int dy = key == GLFW_KEY_UP ? -1 : key == GLFW_KEY_DOWN ? 1 : 0;
+        if (dx == 0 && dy == 0 || canvas.dragging()) return false;
+        HudElement selected = canvas.selected();
+        if (selected == null) selected = canvas.elementAt(mouseX, mouseY);
+        if (selected == null || selected.width() <= 0) return false;
+        int step = (mods & GLFW_MOD_SHIFT) != 0 ? HudCanvas.GRID_STEP : 1;
+        int[] moved = canvas.keyNudge(selected, dx * step, dy * step, ui.time());
+        if (moved[0] != 0 || moved[1] != 0) ClubConfig.save();
         return true;
     }
 
-    /** True when (x,y) rests on a floating overlay — the toolbar or the open settings popover. */
-    private boolean overOverlay(double x, double y) {
-        if (x >= tbX && x <= tbX + tbW && y >= tbY && y <= tbY + tbH) return true;
-        return hasPopover && !popClosing
-                && x >= popX && x <= popX + popW && y >= popY && y <= popY + popH;
+    private void setVisibility(HudElement element, boolean value) {
+        var h = hud();
+        switch (element.id) {
+            case "effects" -> h.potions = value;
+            case "target" -> h.target = value;
+            case "armor" -> h.armor = value;
+            case "sprint" -> h.sprint = value;
+            case "info" -> h.info = value;
+            case "hitDistance" -> {
+                h.hitDistance = value;
+                com.club.hud.HitDistanceTracker.clear();
+            }
+        }
     }
 
-    /** Shift the OS cursor by a CLUB-unit delta, keeping MC's tracked position in sync so the move never
-     *  lands as a phantom look/hover delta. glfwSetCursorPos fires no callback.
-     *
-     *  <p>Two conversions, not one (Stage 63): the nudge is measured in Club units, the cursor lives in
-     *  window pixels, and Minecraft's GUI units sit between them. Skipping the canvas step made the cursor
-     *  drift off the element it was supposed to be riding, by exactly the canvas ratio.</p> */
-    private void moveCursorBy(int dxClub, int dyClub) {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        var win = mc.getWindow();
-        double sx = (double) win.getWidth()  / Math.max(1, win.getScaledWidth());
-        double sy = (double) win.getHeight() / Math.max(1, win.getScaledHeight());
-        double nx = mc.mouse.getX() + dxClub * canvasK * sx, ny = mc.mouse.getY() + dyClub * canvasK * sy;
-        glfwSetCursorPos(win.getHandle(), nx, ny);
-        var mouse = (com.club.mixin.MouseAccessor) mc.mouse;
-        mouse.club$setX(nx); mouse.club$setY(ny);
+    private void setScale(HudElement element, float value) {
+        var h = hud();
+        switch (element.id) {
+            case "effects" -> h.potionScale = value;
+            case "target" -> h.targetScale = value;
+            case "armor" -> h.armorScale = value;
+            case "sprint" -> h.sprintScale = value;
+            case "hitDistance" -> h.hitDistanceScale = value;
+            case "info" -> h.infoScale = value;
+        }
     }
+
+    @Override public void removed() { cursor.release(); canvas.finishDrag(); }
     @Override public void close() { if (client != null) client.setScreen(parent); }
+
     @Override public boolean shouldPause() { return false; }
 
-    /** Free-form container (children positioned by the screen). */
     private static final class Pane extends Container {
         void add(Component c) { addChild(c); }
         void clear() { children.clear(); }
-        @Override public Size measure(float aw, float ah) { return new Size(aw, ah); }
+        @Override public Size measure(float w, float h) { return new Size(w, h); }
     }
 
-    private static final float SEG_H = 22f;
+    public double[] stylePoint(int index) {
+        return new double[]{(appearance.xLeft() + appearance.width() * (index + .5) / 3) * scale,
+                (appearance.yTop() + appearance.height() / 2) * scale};
+    }
 
-    /** Quiet segmented selector (the menu's SegmentRow language): one recessed track, equal
-     *  segments, an eased brand-tinted pill sliding between them; active label = accent, inactive
-     *  = muted. Replaces the loud Dropdowns of the first popover (owner: "кричащие"). */
+    private static final float SEG_H = 20f;
+
+    /** Choose one layout or display mode. */
     private final class Segmented extends Component {
         private final String[] labels;
         private final java.util.function.IntConsumer onChange;
         private int index;
-        private final com.club.ui.motion.Transition slide;
+        private final Transition indicator;
 
         Segmented(String[] labels, int index, java.util.function.IntConsumer onChange) {
             this.labels = labels; this.index = index; this.onChange = onChange;
-            slide = new com.club.ui.motion.Transition(index,
-                    Tokens.motion().durations().normal(), Tokens.motion().easings().standard());
+            indicator = new Transition(index, .21f, Curves.STANDARD);
         }
 
         @Override public Size measure(float aw, float ah) {
-            Typography ty = Tokens.type();
+            var role = Typography.CONTROL;
             float m = 0;
-            for (String l : labels) m = Math.max(m, Ui.text().width(l, ty.label().weight(), ty.label().size()));
-            return new Size(Math.min(aw, labels.length * (m + 14)), SEG_H);
+            for (String l : labels) m = Math.max(m, Ui.text().width(l, role.weight(), role.size()));
+            return new Size(labels.length == 2 ? aw : Math.min(aw, labels.length * (m + 14)), SEG_H);
         }
 
         @Override public void render(UiContext ctx) {
             var r = ctx.renderer();
-            Typography ty = Tokens.type();
-            float now = ctx.time(), rad = 7f;
-            // Stage 25: quiet track from the WELL family (mirrors the menu's SegmentRow) — borderless.
-            r.roundedRect(x, y, w, h, rad, Tokens.surface().well());
+            var role = Typography.CONTROL;
+
             float segW = w / labels.length;
             int acc = Tokens.accent().accent();
-            r.roundedRect(x + slide.value(now) * segW + 2, y + 2, segW - 4, h - 4, rad - 2, Color.withAlpha(acc, 0x2E));
-            float lh = ty.label().lineHeight();
+            indicator.target(index, ctx.time());
+            float position = indicator.value(ctx.time());
+            if (labels.length == 2) {
+                DuoPaint.track(x, y, w, h, position);
+                for (int i = 0; i < 2; i++)
+                    DuoPaint.option(labels[i], x + (i + .5f) * segW, y + h/2, segW,
+                            i == index ? Tokens.palette().textHi() : Tokens.palette().textMuted());
+                if (isFocusVisible()) r.border(x, y, w, h, 5, .75f, acc);
+                return;
+            }
+            r.roundedRect(x, y, w, h, 5, 0xFF14151F);
+            r.roundedRect(x + position * segW + 1, y + 1, segW - 2, h - 2, 4, 0xFF843653);
+            if (isFocusVisible()) r.border(x, y, w, h, 5, .75f, acc);
+            float lh = role.lineHeight();
             for (int i = 0; i < labels.length; i++)
-                ctx.text().draw(labels[i], x + segW * i + segW / 2f, y + (h - lh) / 2f,
-                        TextStyle.of(ty.label().weight(), ty.label().size(),
-                                i == index ? acc : Tokens.palette().textMuted()).align(Align.CENTER));
+                ctx.text().draw(Words.text(labels[i]), x + segW * i + segW / 2f, y + (h - lh) / 2f,
+                        TextStyle.of(role.weight(), role.size(),
+                                i == index ? Tokens.palette().textHi() : Tokens.palette().textMuted()).align(Align.CENTER));
         }
 
         @Override public boolean mouseClicked(double mx, double my, int b) {
             if (b != 0 || !contains(mx, my)) return false;
             int seg = Math.max(0, Math.min(labels.length - 1, (int) ((mx - x) / (w / labels.length))));
-            if (seg != index) {
-                index = seg;
-                slide.target(seg, uiCtx.time());
-                onChange.accept(seg);
-            }
+            select(seg);
             return true;
+        }
+
+        @Override public boolean keyPressed(int key, int scan, int mods) {
+            if (key == GLFW_KEY_LEFT || key == GLFW_KEY_RIGHT) {
+                select(Math.clamp(index + (key == GLFW_KEY_LEFT ? -1 : 1), 0, labels.length - 1));
+                return true;
+            }
+            if (key == GLFW_KEY_SPACE || key == GLFW_KEY_ENTER) {
+                select((index + 1) % labels.length);
+                return true;
+            }
+            return false;
+        }
+
+        private void select(int next) {
+            if (index == next) return;
+            index = next;
+            onChange.accept(next);
         }
     }
 }

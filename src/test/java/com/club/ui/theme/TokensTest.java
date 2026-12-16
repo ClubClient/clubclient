@@ -29,16 +29,16 @@ class TokensTest {
         assertTrue(in.focusRingWidth() > 0f);
     }
     @Test void clubDarkValues() {
-        assertEquals(0xFF0B111A, Tokens.surface().bg1());
-        assertEquals(0xFF7CABFF, Tokens.accent().accent());
-        assertEquals(0xFF78D7FF, Tokens.accent().gradientB());
-        assertEquals(10f, Tokens.radius().md());
-        assertEquals(6f,  Tokens.radius().sm());
+        assertEquals(ClubSurfaces.PANEL, Tokens.surface().bg1());
+        assertEquals(ClubSurfaces.ACCENT, Tokens.accent().accent());
+        assertEquals(0xFFF4AFD2, Tokens.accent().gradientB());
+        assertEquals(6f, Tokens.radius().md());
+        assertEquals(4f, Tokens.radius().sm());
         assertEquals(12f, Tokens.spacing().md());
         assertEquals(0.28f, Tokens.motion().durations().normal(), 1e-6);   // softened ~1.4x (owner request, Stage 9 review)
     }
     @Test void surfaceReferencesPalette() {
-        assertEquals(Tokens.palette().ink2(), Tokens.surface().bg1());   // bg1 == ink2 (#0B111A)
+        assertEquals(Tokens.palette().ink2(), Tokens.surface().bg1());
         assertEquals(Tokens.palette().accent(), Tokens.accent().accent());
         // onAccent (foreground on accent fill) references palette — not a new hex
         assertEquals(Tokens.palette().ink0(), Tokens.accent().onAccent());
@@ -54,7 +54,7 @@ class TokensTest {
         assertEquals(16f,             ty.title().size());
         assertEquals(22f,             ty.title().lineHeight());
         // heading
-        assertEquals(Weight.MEDIUM,   ty.heading().weight());
+        assertEquals(Weight.SEMIBOLD, ty.heading().weight());
         assertEquals(15f,             ty.heading().size());
         assertEquals(20f,             ty.heading().lineHeight());
         // body
@@ -67,8 +67,8 @@ class TokensTest {
         assertEquals(16f,             ty.label().lineHeight());
         // caption
         assertEquals(Weight.REGULAR,  ty.caption().weight());
-        assertEquals(12f,             ty.caption().size());
-        assertEquals(16f,             ty.caption().lineHeight());
+        assertEquals(11.5f,           ty.caption().size());
+        assertEquals(15f,             ty.caption().lineHeight());
     }
     @Test void elevationLevel1HasShadow() {
         Elevation.Level l1 = Tokens.elevation().level1();

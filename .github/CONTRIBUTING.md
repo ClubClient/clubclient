@@ -42,7 +42,7 @@ CLUB_HARNESS=1 ./gradlew runClient --args="--quickPlaySingleplayer club-harness-
 It must be green. If you touched rendering, run it under the mods that rewrite rendering too:
 
 ```bash
-./gradlew runClient -PclubCompat              # Sodium + Freecam
+./gradlew runClient -PclubCompat              # Sodium
 ./gradlew runClient -PclubCompat -PclubIris   # ...and the shader pipeline
 ```
 

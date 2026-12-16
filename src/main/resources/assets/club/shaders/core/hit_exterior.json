@@ -1,0 +1,6 @@
+{
+    "vertex": "club:hit_exterior_legacy",
+    "fragment": "club:hit_exterior",
+    "samplers": [ { "name": "Sampler0" } ],
+    "uniforms": []
+}

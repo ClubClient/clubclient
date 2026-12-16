@@ -179,6 +179,10 @@ public final class ShapePipe {
 
     /** Club px -> the SHORT carrier the shader divides back down. Saturates rather than wrapping: a shape
      *  too big to encode should be drawn slightly wrong, not inside out. */
+    /** Reserved thickness tags decoded in club_shape_frag.glsl. */
+    public static final float CORNER_GRADIENT = -512f;
+    public static final float CLOVER_SHADOW = -511f;
+
     static int enc(float v, float scale) {
         return Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, Math.round(v * scale)));
     }

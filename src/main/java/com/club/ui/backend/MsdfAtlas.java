@@ -48,6 +48,11 @@ public final class MsdfAtlas {
         return load("ui/font/msdf/inter_" + weight, "ui_atlas_" + weight);
     }
 
+    /** Separate equal-width numerals for the health readout. */
+    static MsdfAtlas loadHealth() {
+        return load("ui/font/msdf/health", "ui_atlas_health");
+    }
+
     /** Loads the Stage-11 icon atlas (same JSON/PNG format; glyphs mapped to PUA code points). */
     public static MsdfAtlas loadIcons() {
         return load("ui/icon/msdf/icons", "ui_atlas_icons");

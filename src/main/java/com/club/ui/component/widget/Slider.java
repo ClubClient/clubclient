@@ -8,10 +8,10 @@ import com.club.ui.layout.CrossAlign;
 import com.club.ui.layout.Row;
 import com.club.ui.layout.Size;
 import com.club.ui.layout.Sizing;
-import com.club.ui.motion.Transition;
 import com.club.ui.text.Align;
 import com.club.ui.text.TextStyle;
 import com.club.ui.theme.Tokens;
+import com.club.ui.theme.ClubSurfaces;
 import com.club.ui.theme.Typography;
 
 import java.util.Locale;
@@ -20,21 +20,11 @@ import static org.lwjgl.glfw.GLFW.*;
 /**
  * Numeric slider — a full interactive control, not a "line with a knob".
  *
- * <p>Composition: internal {@code Row[ track (Fill), valueReadout (Fixed) ]}. The {@code track} is a
- * private interactive component (drag → value via pointer-capture) drawn as a recessed groove + flat
- * accent fill + a compact light-accent knob (thin dark ring); the readout is an optional ({@link #showValue})
- * fixed-width, right-aligned column so the rail length never jiggles as the number's width changes.
- *
- * <p>Weight without depth (frozen flat spec — no shadow/glow): the puck is sized larger than the rail
- * and grows on hover/press via a {@link Transition}. Focus shows as a localized accent ring around the
- * puck. Arrow keys step the value when focused. Slider is NOT a {@link Control} (drag, not press-activate).
+ * The track captures a drag, and arrow keys step the value when focused. The readout has a fixed width.
  */
 public final class Slider extends Container {
 
-    // Shape geometry — proportions of the control, NOT design tokens (cf. Checkbox CK_* constants).
-    // Handle grow / rim / focus-gap come from the shared design language (WidgetPaint).
-    private static final float RAIL_H = 6f;       // groove thickness (was a 2px hairline — read cheap)
-    private static final float KNOB_R = 6f;       // base knob radius (12px); grows on hover/press
+    private static final float TRACK_INSET = 4;
 
     private final float min, max, step;
     private float value;
@@ -62,6 +52,9 @@ public final class Slider extends Container {
     public Slider accent(int color) { this.accent = color; return this; }
     public float value() { return value; }
 
+    /** Refresh a bound value without committing a new user gesture. */
+    public void syncValue(float current) { value = quantize(current, min, max, step); }
+
     private int accent;   // 0 = theme accent; set for category-tinted contexts (Stage 11.9)
 
     /** Clamp to [min,max] then snap to step (step==0 → continuous). Pure — unit-tested without GL. */
@@ -71,10 +64,11 @@ public final class Slider extends Container {
         return Math.max(min, Math.min(max, v));
     }
 
-    /** Integer text when step is a whole number, else one decimal. Locale-independent. Pure — unit-tested. */
+    /** Display every distinct step of the control, including half-tenths of HUD scale. */
     static String format(float v, float step) {
-        boolean integral = step >= 1f && step == Math.rint(step);
-        return integral ? Integer.toString(Math.round(v)) : String.format(Locale.ROOT, "%.1f", v);
+        if (step >= 1f && step == Math.rint(step)) return Integer.toString(Math.round(v));
+        boolean tenths = Math.abs(step * 10 - Math.round(step * 10)) < .0001f;
+        return String.format(Locale.ROOT, tenths ? "%.1f" : "%.2f", v);
     }
 
     /** Apply a value LIVE (fires onChange, no disk write). Returns true if the value actually moved. */
@@ -134,7 +128,7 @@ public final class Slider extends Container {
         void set(String t) { this.text = t; }
 
         @Override public Size measure(float availW, float availH) {
-            Typography.Role r = Tokens.type().body();
+            Typography.Role r = Typography.CONTROL;
             // Reserve the widest the readout can ever be (min vs max), so the column never resizes.
             float w = Math.max(Ui.text().width(format(min, step), r.weight(), r.size()),
                                Ui.text().width(format(max, step), r.weight(), r.size()));
@@ -143,7 +137,7 @@ public final class Slider extends Container {
 
         @Override public void render(UiContext ctx) {
             if (style == null) {
-                Typography.Role r = Tokens.type().body();
+                Typography.Role r = Typography.CONTROL;
                 style = TextStyle.of(r.weight(), r.size(), Tokens.palette().textHi()).align(Align.RIGHT);
             }
             ctx.text().draw(text, x + w, y, style);    // RIGHT align → right edge anchored at x+w
@@ -154,9 +148,6 @@ public final class Slider extends Container {
     // Interactive track: recessed groove + accent fill + light-accent knob; owns the drag (pointer-capture).
     // -------------------------------------------------------------------------
     private final class Track extends Component {
-        private final Transition grow =
-                new Transition(0f, Tokens.motion().durations().fast(), Tokens.motion().easings().decelerate());
-
         @Override public Size measure(float availW, float availH) {
             return new Size(Tokens.spacing().xxl() * 3f, Tokens.spacing().xl());   // min width, 24px lane
         }
@@ -174,30 +165,18 @@ public final class Slider extends Container {
 
         /** Map cursor x → value across the inset travel range (so the ends map to the puck's extremes). */
         private void mapTo(double mx) {
-            float travelL = x + KNOB_R, travelW = Math.max(1f, w - 2f * KNOB_R);
+            float travelL = x + TRACK_INSET, travelW = Math.max(1f, w - 2f * TRACK_INSET);
             float frac = (float) ((mx - travelL) / travelW);
             setValue(min + frac * (max - min));
         }
 
         @Override public void render(UiContext ctx) {
-            float now = ctx.time();
-            grow.target(pressed ? WidgetPaint.HANDLE_PRESS_GROW : (hovered ? WidgetPaint.HANDLE_HOVER_GROW : 0f), now);
-            float kr = KNOB_R + grow.value(now);
-
-            float cy    = y + h / 2f;
-            float railY = cy - RAIL_H / 2f, railR = RAIL_H / 2f;
-            float frac  = (max > min) ? (value - min) / (max - min) : 0f;
-            float knobX = (x + KNOB_R) + (w - 2f * KNOB_R) * frac;   // inset travel — puck never spills past ends
-
-            // Groove (full width) then flat accent fill up to the puck centre.
-            ctx.renderer().roundedRect(x, railY, w, RAIL_H, railR, Tokens.surface().surfaceHi());
-            ctx.renderer().roundedRect(x, railY, knobX - x, RAIL_H, railR, WidgetPaint.acc(accent));
-
-            // Focus ring + knob: a compact light-accent knob with a thin dark ring — reads integrated
-            // with the fill (not a foreign white puck), defined on both fill and groove. Flat.
-            if (Slider.this.isFocusVisible()) WidgetPaint.focusRingCircle(ctx, knobX, cy, kr, WidgetPaint.acc(accent));
-            WidgetPaint.puck(ctx, knobX, cy, kr, WidgetPaint.accHi(accent), Tokens.accent().onAccent(),
-                    Tokens.border().thickness());
+            var r = ctx.renderer();
+            int ink = WidgetPaint.acc(accent);
+            float cy = y + h / 2f;
+            float fraction = max > min ? (value - min) / (max - min) : 0;
+            ClubSurfaces.menuSlider(r, x + TRACK_INSET, cy, Math.max(1, w - 2 * TRACK_INSET), fraction, 2.2f, 6, ink, enabled);
+            if (Slider.this.isFocusVisible()) r.border(x, y, w, h, 5, .75f, ink);
         }
     }
 }

@@ -1,5 +1,10 @@
 # Club — docs
 
+For 0.1.7 use the [current feature list](../README.md), [verification guide](VERIFY.md),
+[release checklist](LAUNCH.md), [listing](MODRINTH.md) and [changelog](CHANGELOG.md).
+Earlier design notes and historical experiments below describe older builds. References to
+Freelook, Item Scrolling and server policies in those notes are historical.
+
 Start with **[ARCHITECTURE.md](ARCHITECTURE.md)**. It is the only one you must read before touching code: it
 carries the build (four Minecraft versions, one source tree), the version seams, and the two rules that cost
 the most to learn.

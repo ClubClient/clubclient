@@ -98,17 +98,7 @@ const SCENES = {
     eyebrow: 'HUD EDITOR',
     title: 'Drag it. Snap it.\nNudge it a pixel.',
     cat: 'player',
-    inset: { from: 'promo-07-editor-taiga.png', crop: EDITOR_TOOLBAR, zoom: 1.85, bleed: 110 },
-  },
-
-  // The headline feature of v0.1.3. Shot in the promo world, not in the harness plain — a feature that ships
-  // as a headline gets photographed like one.
-  '05-itemscroll': {
-    src: 'promo-02-plate-peaks.png',
-    eyebrow: 'ITEM SCROLLING',
-    title: 'Scroll to move one.\nHold Ctrl to move them all.',
-    cat: 'misc',
-    inset: { from: 'promo-06-gestures-peaks.png', crop: [588, 196, 748, 690], zoom: 0.95, bleed: 110 },
+    inset: { from: 'promo-06-editor-taiga.png', crop: EDITOR_TOOLBAR, zoom: 1.85, bleed: 110 },
   },
 
   // Two frames whose subject is a NUMBER, not a screenshot — drawn in the mod's own card language instead of

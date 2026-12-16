@@ -34,7 +34,12 @@ public final class FoodHelper {
 
     /** True when the stack carries a FOOD component — the one detection key present on all four versions. */
     public static boolean isFood(ItemStack stack) {
-        return stack != null && !stack.isEmpty() && stack.contains(DataComponentTypes.FOOD);
+        if (stack == null || stack.isEmpty()) return false;
+        //? if >=1.21.2 {
+        /*if (!stack.contains(DataComponentTypes.CONSUMABLE)) return false;*/
+        //?}
+        var f = stack.get(DataComponentTypes.FOOD);
+        return f != null && (f.nutrition() > 0 || f.saturation() > 0);
     }
 
     /** Hunger points the food restores, or 0 if the stack is not food. */
@@ -81,31 +86,23 @@ public final class FoodHelper {
         float gap = maxHealth - health;
         if (gap <= 0f || food < 18) return 0f;
 
-        // Each regen tick first pays down exhaustion; only whole REGEN_EXHAUSTION_INCREMENT chunks past
-        // MAX_EXHAUSTION-worth of accumulation actually heal. AppleSkin models the steady state: from the
-        // current exhaustion, how much healing the remaining food/saturation buys before food drops below 18.
+        if (!Float.isFinite(gap) || !Float.isFinite(saturation) || !Float.isFinite(exhaustion)) return 0f;
         float healed = 0f;
-        float sat = saturation;
-        float exh = exhaustion;
-        int foodLeft = food;
-
-        // Bound the loop hard — a cycle always removes at least REGEN_EXHAUSTION_INCREMENT of budget or ends.
-        for (int guard = 0; guard < 256 && healed < gap && foodLeft >= 18; guard++) {
-            if (foodLeft >= 20 && sat > 0f) {
-                // Saturation regen: heal a fraction of a heart per step, consuming saturation as exhaustion.
-                float step = Math.min(sat, REGEN_EXHAUSTION_INCREMENT) / REGEN_EXHAUSTION_INCREMENT;
-                if (step <= 0f) break;
-                healed += step;
-                sat -= REGEN_EXHAUSTION_INCREMENT;
-                if (sat <= 0f) { sat = 0f; }
-            } else {
-                // Food regen: 1 HP per cycle, each cycle costs 4 food (vanilla spends exhaustion that in turn
-                // drains food+saturation). Model it as one heart per cycle until food would fall below 18.
-                healed += 1f;
-                exh += MAX_EXHAUSTION;
-                if (exh >= MAX_EXHAUSTION) { exh -= MAX_EXHAUSTION; foodLeft -= 1; }
-                if (foodLeft < 18) break;
+        float sat = Math.clamp(saturation, 0f, 20f);
+        float exh = Math.clamp(exhaustion, 0f, 40f);
+        int foodLeft = Math.min(food, 20);
+        // Between healing cycles each full exhaustion payment consumes saturation first.
+        for (int guard = 0; guard < 256 && healed < gap; guard++) {
+            while (exh > MAX_EXHAUSTION) {
+                exh -= MAX_EXHAUSTION;
+                if (sat > 0) sat = Math.max(0, sat - 1f);
+                else foodLeft--;
             }
+            if (foodLeft < 18) break;
+            float cost = foodLeft == 20 && sat > 0 ? Math.min(sat, REGEN_EXHAUSTION_INCREMENT)
+                    : REGEN_EXHAUSTION_INCREMENT;
+            healed += cost / REGEN_EXHAUSTION_INCREMENT;
+            exh += cost;
         }
         return Math.min(healed, gap);
     }

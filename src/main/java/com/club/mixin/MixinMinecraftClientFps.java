@@ -21,8 +21,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * <p>So on 1.21.2+ the injection is simply absent, and {@code PerfMenu.backgroundFps} returns no card at all
  * (owner: "можем просто убирать функции которые появились в ванильном меню"). Not a card with a notice
  * explaining itself — a feature the game now has is not OUR feature standing down, it is a feature we no
- * longer have, and an absent card states that without saying a word. Same rule as Item Scroll on a server
- * that forbids it. Racing vanilla for the same frame cap would be two throttles fighting over one number,
+ * longer have, and an absent card states that without saying a word. Racing vanilla for the same frame cap would be two throttles fighting over one number,
  * which is how you get a bug report about frames nobody can reproduce.</p>
  *
  * <p><b>This is what the compiler cannot tell you.</b> {@code @Inject(method = "getFramerateLimit")} is a

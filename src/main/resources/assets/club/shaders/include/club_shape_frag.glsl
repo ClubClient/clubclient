@@ -24,6 +24,8 @@ float sdRoundBox(vec2 p, vec2 b, float r) {
     return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
 }
 
+#moj_import <club:clover_shadow.glsl>
+
 void main() {
     // A radius bigger than the shape's own half-extent is not a rounder rect, it is an inverted SDF —
     // clamping is what makes circle() (radius == half-size) land as a circle instead of a bowtie.
@@ -42,8 +44,17 @@ void main() {
     // same border on 1.21.1, 1.21.8 and 1.21.11, so this maths may never differ between them.
     float aa = max(fwidth(d), 1e-4);
 
+    vec3 tint = vertexColor.rgb;
     float cov;
-    if (thickness > 0.0) {                       // BORDER — the ring between d and d + thickness
+    if (thickness <= -512.0) {                   // CORNER GRADIENT — within the shape's own edge
+        vec2 uv = (localPos + halfSize) / (2.0 * halfSize);
+        float light = 1.0 - smoothstep(0.0, 0.72, length(uv * vec2(1.0, 1.35)));
+        cov = clamp(0.5 - d / aa, 0.0, 1.0) * light;
+    } else if (abs(thickness + 511.0) < 0.01) {  // ShapePipe.CLOVER_SHADOW
+        vec4 shade = cloverShadow(localPos, halfSize, r, d, vertexColor.rgb);
+        tint = shade.rgb;
+        cov = shade.a;
+    } else if (thickness > 0.0) {                // BORDER — the ring between d and d + thickness
         float outer = clamp(0.5 - d / aa, 0.0, 1.0);
         float inner = clamp(0.5 - (d + thickness) / aa, 0.0, 1.0);
         cov = clamp(outer - inner, 0.0, 1.0);
@@ -54,7 +65,7 @@ void main() {
         cov = clamp(0.5 - d / aa, 0.0, 1.0);
     }
 
-    vec4 o = vertexColor * ColorModulator;
+    vec4 o = vec4(tint, vertexColor.a) * ColorModulator;
     o.a *= cov;
     // Ordered-ish dither, +/- half a colour step. Club's panels are large areas of nearly-equal dark
     // greys, and 8-bit output bands them into visible steps; this breaks the band up below the eye's

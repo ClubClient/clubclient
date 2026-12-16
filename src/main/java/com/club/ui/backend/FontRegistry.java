@@ -7,9 +7,9 @@ import com.club.ui.text.ResolvedGlyph;
 import com.club.ui.text.Weight;
 
 /**
- * Lazy atlas registry that exposes the three Inter MSDF weights as a {@link GlyphSource}.
+ * Lazy atlas registry that exposes Inter and the health digits as a {@link GlyphSource}.
  *
- * <p>Atlas indices: 0 = REGULAR, 1 = MEDIUM, 2 = SEMIBOLD. Each atlas is loaded once on
+ * <p>Atlas indices: 0 = REGULAR, 1 = MEDIUM, 2 = SEMIBOLD, 3 = icons, 4 = HP. Each atlas is loaded once on
  * first access and then cached for the lifetime of this registry.</p>
  *
  * <p>GLYPH-CACHE SEAM: {@link #resolve} currently consults only the atlas matching the
@@ -19,9 +19,9 @@ import com.club.ui.text.Weight;
  */
 public final class FontRegistry implements GlyphSource {
 
-    // 0=REGULAR, 1=MEDIUM, 2=SEMIBOLD, 3=ICONS (Stage 11 — PUA-mapped SDF icon glyphs)
-    private final MsdfAtlas[] atlases = new MsdfAtlas[4];
-    private static final int ICONS = 3;
+    // 0=REGULAR, 1=MEDIUM, 2=SEMIBOLD, 3=ICONS, 4=HEALTH
+    private final MsdfAtlas[] atlases = new MsdfAtlas[5];
+    private static final int ICONS = 3, HEALTH = 4;
     /** Set on the first icon-atlas load failure: PUA lookups then fall through to the '?' path
      *  instead of re-throwing every frame (a missing icon atlas must not break text). */
     private boolean iconsBroken;
@@ -56,7 +56,8 @@ public final class FontRegistry implements GlyphSource {
                         + "text keeps rendering", e);
             }
         }
-        int id = atlasId(weight);
+        int id = weight == Weight.HEALTH && (codePoint < '0' || codePoint > '9')
+                ? atlasId(Weight.SEMIBOLD) : atlasId(weight);
         MsdfAtlas a = atlas(id);
         MsdfMetrics.Glyph g = a.metrics.get(codePoint);
         if (g == null) {
@@ -133,7 +134,7 @@ public final class FontRegistry implements GlyphSource {
     // -------------------------------------------------------------------------
 
     /**
-     * Returns the atlas for {@code id} (0/1/2/3). Used by the renderer to bind the
+     * Returns the atlas for {@code id}. Used by the renderer to bind the
      * correct texture and read {@code pxRange}.
      */
     public MsdfAtlas atlasById(int id) {
@@ -162,12 +163,13 @@ public final class FontRegistry implements GlyphSource {
     // Internal
     // -------------------------------------------------------------------------
 
-    /** Maps a Weight enum to an atlas index (0/1/2). */
+    /** Maps a Weight enum to an atlas index. */
     private static int atlasId(Weight w) {
         return switch (w) {
             case REGULAR  -> 0;
             case MEDIUM   -> 1;
             case SEMIBOLD -> 2;
+            case HEALTH   -> HEALTH;
         };
     }
 
@@ -183,7 +185,18 @@ public final class FontRegistry implements GlyphSource {
     /** Lazy atlas accessor — loads on first access. */
     private MsdfAtlas atlas(int id) {
         if (atlases[id] == null) {
-            atlases[id] = (id == ICONS) ? MsdfAtlas.loadIcons() : MsdfAtlas.load(atlasName(id));
+            atlases[id] = switch (id) {
+                case ICONS -> MsdfAtlas.loadIcons();
+                case HEALTH -> {
+                    try {
+                        yield MsdfAtlas.loadHealth();
+                    } catch (RuntimeException missing) {
+                        ClubMod.LOGGER.warn("[Club] HP digits unavailable, using Inter", missing);
+                        yield atlas(atlasId(Weight.SEMIBOLD));
+                    }
+                }
+                default -> MsdfAtlas.load(atlasName(id));
+            };
         }
         return atlases[id];
     }

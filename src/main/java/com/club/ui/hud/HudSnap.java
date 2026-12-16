@@ -53,6 +53,45 @@ public final class HudSnap {
     }
 
     /**
+     * Find the closest free origin inside the viewport. A closest point lies on the desired
+     * coordinate, a viewport edge, or an edge of an obstacle expanded by the widget's size.
+     * The common case exits before allocating the candidate arrays.
+     */
+    static int[] nearestFree(int x, int y, int w, int h, int screenW, int screenH, int margin,
+                             int[][] obstacles, int count) {
+        int right = screenW - w - margin, bottom = screenH - h - margin;
+        if (right < margin || bottom < margin) return null;
+        int px = Math.clamp(x, margin, right), py = Math.clamp(y, margin, bottom);
+        if (clear(px, py, w, h, obstacles, count)) return new int[]{px, py};
+        int[] xs = new int[3 + count * 2], ys = new int[xs.length];
+        xs[0] = px; xs[1] = margin; xs[2] = right;
+        ys[0] = py; ys[1] = margin; ys[2] = bottom;
+        for (int i = 0; i < count; i++) {
+            int[] o = obstacles[i];
+            xs[3 + i * 2] = Math.clamp(o[0] - w, margin, right);
+            xs[4 + i * 2] = Math.clamp(o[0] + o[2], margin, right);
+            ys[3 + i * 2] = Math.clamp(o[1] - h, margin, bottom);
+            ys[4 + i * 2] = Math.clamp(o[1] + o[3], margin, bottom);
+        }
+        double closest = Double.POSITIVE_INFINITY;
+        int[] result = null;
+        for (int xx : xs) for (int yy : ys) {
+            double dx = (double) xx - px, dy = (double) yy - py;
+            double distance = dx * dx + dy * dy;
+            if (distance < closest && clear(xx, yy, w, h, obstacles, count)) {
+                closest = distance;
+                result = new int[]{xx, yy};
+            }
+        }
+        return result;
+    }
+
+    private static boolean clear(int x, int y, int w, int h, int[][] obstacles, int count) {
+        for (int i = 0; i < count; i++) if (overlaps(x, y, w, h, obstacles[i])) return false;
+        return true;
+    }
+
+    /**
      * Nudge a proposed top-left OUT of every {@code others} rect it overlaps, so HUD elements can't be
      * dragged onto each other (owner, v0.1.3: "чтобы худы не могли заехать друг на друга"). Push-out is on
      * the axis of LEAST penetration — the element slides along a neighbour's edge instead of jumping over

@@ -2,6 +2,8 @@ package com.club.mixin;
 
 import com.club.modules.animations.AnimationModule;
 import com.club.modules.animations.Pose;
+import com.club.modules.animations.SwingOrigin;
+import com.club.modules.animations.VanillaSwing;
 import com.club.modules.hands.HandsModule;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -19,23 +21,11 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArgs;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 
-/**
- * Hands (scale/offset) + custom attack animation.
- *
- * <p><b>Hands</b> are decoupled: scale/offset apply to the <i>main hand only</i>
- * so the off-hand keeps its natural position (they no longer move together).
- *
- * <p><b>Animations</b>: unless the Vanilla passthrough is selected we capture the
- * real hand-swing once (and zero it so vanilla never swings the hand), then apply
- * our own pose STRICTLY per-hand — vanilla gates the swing by {@code player.preferredHand},
- * so only the hand that actually swung plays it (an off-hand block placement animates
- * the off-hand, never the main hand). The pose is rotated about the grip — the same
- * space vanilla swings in — and paired with a translation arc, so the blade never
- * orbits a stray pivot or drops on an air-hit. Items in use (eat/drink/block/bow)
- * are left to vanilla.
- */
+/** Camera-space hand positioning and item-local swing poses. */
 @Mixin(HeldItemRenderer.class)
 public class MixinHeldItemRenderer {
 
@@ -46,7 +36,8 @@ public class MixinHeldItemRenderer {
     /** Current eased drop, advanced once per frame while a shield renders. A short ease (not a hard step) so
      *  the shield settles into and out of the lowered pose smoothly instead of snapping — see the block in
      *  {@link #club$preItem} for why the gate is client-stable rather than the flickering isUsingItem() flag. */
-    private static float club$shieldDrop = 0f;
+    @Unique private final float[] club$shieldDrop = new float[2];
+    @Unique private final long[] club$shieldAt = new long[2];
 
     /**
      * The call our pose brackets. Two independent changes hide in this one string, and BOTH are invisible to
@@ -82,8 +73,45 @@ public class MixinHeldItemRenderer {
             "Lnet/minecraft/client/render/item/HeldItemRenderer;renderItem(Lnet/minecraft/entity/LivingEntity;Lnet/minecraft/item/ItemStack;Lnet/minecraft/item/ItemDisplayContext;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;I)V";*/
     //?}
 
+    @Unique private final org.joml.Vector3f club$grip = new org.joml.Vector3f();
+    @Unique private boolean club$foodPose;
     private float club$swing;
     private final Pose club$pose = new Pose();   // out-param, reused — no per-frame allocation
+
+    // 1.21.1 has the crossbow and regular item swing translations inline. Newer nodes share swingArm.
+    //? if <1.21.6 {
+    @ModifyArgs(method = "renderFirstPersonItem",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/util/math/MatrixStack;translate(FFF)V", ordinal = 3))
+    private void club$tuneCrossbowOffset(Args translation) {
+        club$scaleStockTranslation(translation);
+    }
+
+    @ModifyArgs(method = "renderFirstPersonItem",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/util/math/MatrixStack;translate(FFF)V", ordinal = 12))
+    //?} else {
+    /*@ModifyArgs(method = "swingArm", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/util/math/MatrixStack;translate(FFF)V"))*/
+    //?}
+    private void club$tuneStockOffset(Args translation) {
+        club$scaleStockTranslation(translation);
+    }
+
+    @Unique
+    private static void club$scaleStockTranslation(Args translation) {
+        float amplitude = AnimationModule.vanillaAmplitude();
+        if (amplitude == 1f) return;
+        for (int axis = 0; axis < 3; axis++)
+            translation.set(axis, (float) translation.get(axis) * amplitude);
+    }
+
+    @Inject(method = "applySwingOffset", at = @At("HEAD"), cancellable = true)
+    private void club$tuneStockRotation(MatrixStack matrices, Arm side, float progress, CallbackInfo ci) {
+        float amplitude = AnimationModule.vanillaAmplitude();
+        if (amplitude == 1f) return;
+        int arm = side == Arm.RIGHT ? 1 : -1;
+        VanillaSwing.rotate(matrices, VanillaSwing.sample(club$pose, progress, amplitude, arm), arm);
+        ci.cancel();
+    }
 
     /**
      * Kill the vanilla "equip dip" on air/entity hits. {@code updateHeldItems}
@@ -174,8 +202,11 @@ public class MixinHeldItemRenderer {
     /** The decision itself, shared by both wrappers above: the same item mid-swing is not a swap. */
     @Unique
     private boolean club$sameItemMidSwing(ItemStack a, ItemStack b) {
-        return AnimationModule.overridesVanillaSwing()
-                && a != null && b != null && !a.isEmpty() && !b.isEmpty() && a.isOf(b.getItem());
+        var player = net.minecraft.client.MinecraftClient.getInstance().player;
+        return AnimationModule.overridesVanillaSwing() && player != null && player.handSwinging
+                && a != null && b != null && !a.isEmpty() && !b.isEmpty() && a.isOf(b.getItem())
+                && a.isDamageable() && a.getDamage() != b.getDamage() && a.getCount() == b.getCount()
+                && a.getName().equals(b.getName());
     }
 
     /**
@@ -200,6 +231,9 @@ public class MixinHeldItemRenderer {
             at = @At(value = "INVOKE", target = "Lnet/minecraft/client/network/ClientPlayerEntity;getHandSwingProgress(F)F"))*/
     //?}
     private float club$captureSwing(float original) {
+        club$swing = 0f;
+        if (!AnimationModule.enabled()) return original;
+        if (!SwingOrigin.active(net.minecraft.client.MinecraftClient.getInstance().player)) return 0f;
         club$swing = original;
         return AnimationModule.overridesVanillaSwing() ? 0f : original;
     }
@@ -218,6 +252,53 @@ public class MixinHeldItemRenderer {
      * allowed to stand next to it. Hence the type swaps and the body does not: duplicating fifty lines of pose
      * maths to change one word would guarantee the two copies drift.</p>
      */
+    @Inject(method = "renderFirstPersonItem", at = @At(value = "INVOKE", ordinal = 0,
+            target = "Lnet/minecraft/client/util/math/MatrixStack;push()V", shift = At.Shift.AFTER))
+    private void club$handOrigin(AbstractClientPlayerEntity player, float tickDelta, float pitch, Hand hand,
+                              float swingProgress, ItemStack item, float equipProgress,
+                              MatrixStack matrices,
+                              //? if <1.21.9 {
+                              VertexConsumerProvider vertexConsumers,
+                              //?} else {
+                              /*net.minecraft.client.render.command.OrderedRenderCommandQueue vertexConsumers,*/
+                              //?}
+                              int light,
+                              CallbackInfo ci) {
+        club$foodPose = false;
+        if (item.isOf(Items.FILLED_MAP)) return;
+        boolean right = (player.getMainArm() == Arm.RIGHT) == (hand == Hand.MAIN_HAND);
+        if (HandsModule.isActive(right)) {
+            // Use a single mirrored camera frame before eating, drinking and equipping rotate the item.
+            matrices.translate(HandsModule.horizontal(HandsModule.offsetX(right), right),
+                    HandsModule.offsetY(right), HandsModule.offsetZ(right));
+            float sc = HandsModule.scale(right);
+            float x = right ? .56f : -.56f;
+            if (sc != 1f) {
+                matrices.translate(x, -.52f, -.72f);
+                matrices.scale(sc, sc, sc);
+                matrices.translate(-x, .52f, .72f);
+            }
+            if (!item.isEmpty() && player.getItemUseTimeLeft() > 0 && player.getActiveHand() == hand) {
+                String action = item.getUseAction().name();
+                club$foodPose = action.equals("EAT") || action.equals("DRINK");
+                if (club$foodPose) matrices.peek().getPositionMatrix().transformPosition(x, -.52f, -.72f, club$grip);
+            }
+        }
+        // Bare hands take a separate vanilla render branch and never reach renderItem.
+        if (item.isEmpty() && SwingOrigin.matches(hand, item) && AnimationModule.overridesVanillaSwing()
+                && !(player.getItemUseTimeLeft() > 0 && player.getActiveHand() == hand)) {
+            int arm = right ? 1 : -1;
+            var p = AnimationModule.pose(club$pose, club$swing, arm);
+            if (p != null) {
+                matrices.translate(arm * .56f + p.tx, -.52f + p.ty, -.72f + p.tz);
+                matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(p.rz * .38f));
+                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(p.ry * .42f));
+                matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(p.rx * .48f));
+                matrices.translate(-arm * .56f, .52f, .72f);
+            }
+        }
+    }
+
     @Inject(method = "renderFirstPersonItem",
             at = @At(value = "INVOKE", target = RENDER_ITEM, shift = At.Shift.BEFORE))
     private void club$preItem(AbstractClientPlayerEntity player, float tickDelta, float pitch, Hand hand,
@@ -237,16 +318,12 @@ public class MixinHeldItemRenderer {
         // the off-hand on the opposite side. Each side is configured independently.
         boolean rightSide = (player.getMainArm() == Arm.RIGHT) == main;
 
-        // Hand position/scale — applied per visual side, so both hands are independent.
-        if (HandsModule.isActive(rightSide)) {
-            matrices.translate(HandsModule.offsetX(rightSide), HandsModule.offsetY(rightSide), HandsModule.offsetZ(rightSide));
-            float sc = HandsModule.scale(rightSide);
-            matrices.scale(sc, sc, sc);
+        // Preserve the vertical bob and tilt. Keep the horizontal grip tied to the configured side.
+        if (club$foodPose) {
+            var matrix = matrices.peek().getPositionMatrix();
+            matrix.m30(club$grip.x + (matrix.m30() - club$grip.x) * .32f);
         }
 
-        // Low Shield (owner: "как и щит… вшита внутрь и всегда включена") — baked in, no toggle, no setting,
-        // the way the perf culls are. Vanilla's raised BLOCK pose fills a third of the screen; this drops it.
-        //
         // Low Shield, take two — the jitter was isUsingItem(). Measured in LivingEntity: setCurrentHand and
         // clearActiveItem write activeHand and itemUseTimeLeft IMMEDIATELY on the local player, but the
         // isUsingItem() DataTracker flag only server-side, so that flag lags a round trip AND flickers around
@@ -262,11 +339,20 @@ public class MixinHeldItemRenderer {
         // amplify. Advanced once per frame, here, because this branch runs only for the hand holding a shield.
         // −Y is DOWN (applyEquipOffset lowers the same way). Items.SHIELD only — a modded shield keeps vanilla
         // placement rather than risk an isShield guess.
-        if (item.isOf(Items.SHIELD)) {
+        int side = main ? 0 : 1;
+        if (item.isOf(Items.SHIELD) && com.club.config.ClubConfig.get().lowShield) {
             float target = (player.getItemUseTimeLeft() > 0 && player.getActiveHand() == hand) ? LOW_SHIELD_DROP : 0f;
-            club$shieldDrop += (target - club$shieldDrop) * 0.3f;
-            if (club$shieldDrop > 0.001f) matrices.translate(0.0f, -club$shieldDrop, 0.0f);
-        }
+            long now = System.nanoTime();
+            long dt = now - club$shieldAt[side];
+            if (club$shieldAt[side] == 0 || dt > 250_000_000L) {
+                club$shieldDrop[side] = 0;
+                dt = 16_666_667L;
+            }
+            club$shieldAt[side] = now;
+            float blend = 1f - (float) Math.exp(-dt / 47_000_000.0);
+            club$shieldDrop[side] += (target - club$shieldDrop[side]) * blend;
+            if (club$shieldDrop[side] > .001f) matrices.translate(0f, -club$shieldDrop[side], 0f);
+        } else { club$shieldAt[side] = 0; club$shieldDrop[side] = 0; }
 
         // Custom attack pose — only on the hand that actually swung (vanilla gates the swing it
         // hands out by player.preferredHand; the captured progress belongs to that hand alone),
@@ -291,10 +377,9 @@ public class MixinHeldItemRenderer {
         // the frames vanilla is posing the hand itself. Anything wider is a frame with no animation from
         // either side — and "zero must be able to mean broken".
         Hand swingHand = player.preferredHand != null ? player.preferredHand : Hand.MAIN_HAND;
-        boolean vanillaUsePose = player.isUsingItem()
-                && player.getItemUseTimeLeft() > 0
+        boolean vanillaUsePose = player.getItemUseTimeLeft() > 0
                 && player.getActiveHand() == hand;
-        if (hand == swingHand && !vanillaUsePose && AnimationModule.overridesVanillaSwing()) {
+        if (hand == swingHand && !vanillaUsePose && SwingOrigin.matches(hand, item) && AnimationModule.overridesVanillaSwing()) {
             int arm = rightSide ? 1 : -1;
             Pose pose = AnimationModule.pose(club$pose, club$swing, arm);
             if (pose != null && !pose.isIdentity()) {

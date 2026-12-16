@@ -41,17 +41,14 @@ public final class ToggleSprintModule {
                 && !mc.options.getSprintToggled().getValue();
     }
 
-    /** END_CLIENT_TICK: force-hold, and cleanly release when the module turns off. The off-edge
-     *  EXPLICITLY unpresses the key first (Stage 45): updatePressedStates() only resets KEYSYM keys
-     *  with a known code, so a mouse-bound or UNBOUND sprint key would keep the forced press stuck
-     *  and the player would auto-sprint forever. updatePressedStates() then restores a physically
-     *  held keyboard key.
+    /** Force only the sprint binding during active play. Restore only that binding on release.
      *
      *  <p>Not while a screen is open (Stage 62): {@code setScreen} calls {@code KeyBinding.unpressAll()},
      *  and re-pressing the key behind that every tick means the mod is fighting the game over state the
      *  game just deliberately cleared. There is nothing to sprint for inside a screen anyway.</p> */
     public static void tick(MinecraftClient mc) {
-        boolean force = active(mc) && mc.currentScreen == null;
+        boolean force = active(mc) && mc.player.isAlive() && mc.isWindowFocused()
+                && mc.currentScreen == null && mc.getOverlay() == null;
         if (force) mc.options.sprintKey.setPressed(true);
         else if (wasForcing) release(mc);
         wasForcing = force;
@@ -77,7 +74,9 @@ public final class ToggleSprintModule {
         if (mc.options.getSprintToggled().getValue()) {
             if (sprint.isPressed()) sprint.setPressed(true);   // sticky: a `true` TOGGLES — this is the off
         } else {
-            KeyBinding.updatePressedStates();                  // restore a physically held key (Stage 45)
+            // Other keys, especially movement in menus, belong to Minecraft.
+            if (mc.player != null && mc.currentScreen == null && mc.getOverlay() == null)
+                sprint.setPressed(com.club.util.Keys.held(sprint));
         }
     }
 }

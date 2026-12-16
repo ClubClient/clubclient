@@ -32,7 +32,7 @@ public final class EmojiGen {
     /** The icons worth having in chat: the modules a player names when asking for help, plus the mark.
      *  Not all 51 — the status-effect glyphs are a HUD alphabet, not a vocabulary anyone types. */
     private static final Set<String> WANTED = new LinkedHashSet<>(Arrays.asList(
-            "logo", "zoom", "fullbright", "freelook", "toggle_sprint", "item_scroll",
+            "logo", "zoom", "fullbright", "freelook", "toggle_sprint", "hit_outline",
             "hands", "animations", "screen_stretch", "hud_editor", "performance",
             "no_hurt_cam", "no_fire_overlay", "no_bobbing", "search"));
 

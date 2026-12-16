@@ -21,6 +21,14 @@ public final class HandsModule {
     public static float offsetY(boolean right) { return Mth.clamp(side(right).offsetY, -1.0f, 1.0f); }
     public static float offsetZ(boolean right) { return Mth.clamp(side(right).offsetZ, -1.0f, 1.0f); }
 
+    public static Runnable copySide(HandSide from, HandSide to) {
+        float size = to.scale, x = to.offsetX, y = to.offsetY, z = to.offsetZ;
+        to.scale = from.scale; to.offsetX = from.offsetX; to.offsetY = from.offsetY; to.offsetZ = from.offsetZ;
+        return () -> { to.scale = size; to.offsetX = x; to.offsetY = y; to.offsetZ = z; };
+    }
+
+    public static float horizontal(float offset, boolean right) { return right ? offset : -offset; }
+
     public static boolean enabled() { return ClubConfig.get().hands.enabled; }
 
     /** True when enabled and the given side's hand modification is non-default. */

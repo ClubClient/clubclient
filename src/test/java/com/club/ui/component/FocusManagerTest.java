@@ -10,6 +10,15 @@ class FocusManagerTest {
         @Override public boolean keyPressed(int k, int s, int m) { keys++; return accept; }
         @Override public boolean charTyped(char ch, int m) { chars++; return accept; }
     }
+    @Test void reverseTabWithoutAnActiveControlSelectsTheLastOne() {
+        var fm = new FocusManager();
+        var last = new KeyProbe();
+        fm.register(new KeyProbe());
+        fm.register(last);
+        fm.previous();
+        assertSame(last, fm.focused());
+    }
+
     @Test void nextWrapsAndSetsFlag() {
         FocusManager fm = new FocusManager();
         KeyProbe a = new KeyProbe(), b = new KeyProbe();

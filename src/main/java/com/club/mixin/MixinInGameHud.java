@@ -1,22 +1,24 @@
 package com.club.mixin;
 
 import com.club.config.ClubConfig;
+import com.club.hud.HudManager;
 import com.club.modules.saturation.SaturationRender;
+import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.hud.InGameHud;
 import net.minecraft.entity.player.PlayerEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArgs;
+import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Two unrelated jobs on the vanilla HUD, kept in one mixin because both are cheap TAIL/HEAD hooks on
- * {@code InGameHud} and neither needs the other:
+ * Hooks for the status effects and saturation overlays.
  *
  * <ol>
- *   <li><b>Hide the vanilla status-effect overlay</b> while Club's Potion HUD is drawing (gated on
- *       {@code hud.potions}).</li>
+ *   <li><b>Hide the vanilla status-effect overlay</b> while Club's Effects HUD can replace it.</li>
  *   <li><b>Saturation module</b> (AppleSkin-style): after vanilla has drawn the food and health bars, overlay
  *       the hidden saturation reserve and a held-food restore preview. Gated on {@code saturation}; off means
  *       the bars are never touched.</li>
@@ -29,18 +31,49 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(InGameHud.class)
 public class MixinInGameHud {
+    // Change only the lighting vignette, leaving the world border warning intact.
+    @com.llamalad7.mixinextras.injector.ModifyExpressionValue(method = "renderVignetteOverlay",
+            at = @At(value = "FIELD", target = "Lnet/minecraft/client/gui/hud/InGameHud;vignetteDarkness:F"))
+    private float club$vignette(float darkness) {
+        return com.club.modules.fullbright.FullbrightModule.on() ? 0f : darkness;
+    }
 
     @Inject(method = "renderStatusEffectOverlay", at = @At("HEAD"), cancellable = true)
     private void club$hideVanillaEffects(CallbackInfo ci) {
-        if (ClubConfig.get().hud.potions) {
+        if (HudManager.replacesVanillaEffects()) {
             ci.cancel();
         }
     }
 
-    /**
-     * The two ints are the measured anchors: {@code top} = the food row's top y, {@code right} = its right
-     * edge. TAIL so vanilla's own shanks are already on screen underneath.
-     */
+    @Inject(method = "renderFood", at = @At("HEAD"))
+    private void club$startFood(CallbackInfo ci) { SaturationRender.beginFood(); }
+
+    //? if <1.21.5 {
+    @ModifyArgs(method = "renderFood", at = @At(value = "INVOKE", ordinal = 0,
+            target = "Lnet/minecraft/client/gui/DrawContext;drawGuiTexture(Lnet/minecraft/util/Identifier;IIII)V"))
+    private void club$foodIcon(Args args) {
+        if (ClubConfig.get().saturation) SaturationRender.foodIcon(args.get(1), args.get(2));
+    }
+    //?} else {
+    /*@ModifyArgs(method = "renderFood", at = @At(value = "INVOKE", ordinal = 0,
+            target = "Lnet/minecraft/client/gui/DrawContext;drawGuiTexture(Lcom/mojang/blaze3d/pipeline/RenderPipeline;Lnet/minecraft/util/Identifier;IIII)V"))
+    private void club$foodIcon(Args args) {
+        if (ClubConfig.get().saturation) SaturationRender.foodIcon(args.get(2), args.get(3));
+    }*/
+    //?}
+
+    @Inject(method = "renderHealthBar", at = @At("HEAD"))
+    private void club$startHearts(CallbackInfo ci) { SaturationRender.beginHearts(); }
+
+    // Only read the two coordinates at the container draw. @ModifyArgs generates an external
+    // accessor for HeartType, which is package-private in the distributed Minecraft jar.
+    // HeartOverlayHookTest checks these two local slots against each supported game version.
+    @Inject(method = "renderHealthBar", at = @At(value = "INVOKE", ordinal = 0,
+            target = "Lnet/minecraft/client/gui/hud/InGameHud;drawHeart(Lnet/minecraft/client/gui/DrawContext;Lnet/minecraft/client/gui/hud/InGameHud$HeartType;IIZZZ)V"))
+    private void club$heartIcon(CallbackInfo ci, @Local(index = 20) int x, @Local(index = 21) int y) {
+        if (ClubConfig.get().saturation) SaturationRender.heartIcon(x, y);
+    }
+
     @Inject(method = "renderFood", at = @At("TAIL"))
     private void club$saturationFood(DrawContext ctx, PlayerEntity player, int top, int right, CallbackInfo ci) {
         if (ClubConfig.get().saturation) {
@@ -58,7 +91,7 @@ public class MixinInGameHud {
                                        int regeneratingHeartIndex, float maxHealth, int lastHealth, int health,
                                        int absorption, boolean blinking, CallbackInfo ci) {
         if (ClubConfig.get().saturation) {
-            SaturationRender.onRenderHealth(ctx, player, x, y, maxHealth, health);
+            SaturationRender.onRenderHealth(ctx, player, x, y, maxHealth, health, lines);
         }
     }
 }

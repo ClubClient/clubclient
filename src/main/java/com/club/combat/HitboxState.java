@@ -41,10 +41,11 @@ public final class HitboxState {
      *  small enough that adjacent (already shader-expanded ~2.5px) edges read as one thicker band at combat range. */
     public static final double RING_STEP = 0.005;
 
-    /** How many concentric box outlines the 1.21.1/1.21.8 render path draws for the current {@link #lineWidth}:
-     *  {@code 1} at width 1.0 (⇒ the single vanilla box, pixel-identical to today), rising one ring per 0.5 step
-     *  up to {@code 7} at 4.0. Pure function of {@link #lineWidth} so ClubHarness can assert the mapping. The
-     *  1.21.11 path does NOT use this — it widens natively via {@code DrawStyle.stroked(color, 2.5*lineWidth)}. */
+    /** Non-player outlines use one stock stroke on all supported render paths. */
+    public static float widthFor(boolean player) { return player ? lineWidth : 1f; }
+    public static int ringsFor(boolean player) { return player ? rings() : 1; }
+
+    /** Legacy renderers use one extra outline per half step. Modern renderers use widthFor directly. */
     public static int rings() {
         float w = lineWidth;
         if (w <= 1.0f) return 1;

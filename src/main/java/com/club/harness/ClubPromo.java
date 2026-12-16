@@ -41,9 +41,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 
-import static org.lwjgl.glfw.GLFW.GLFW_KEY_SPACE;
-import static org.lwjgl.glfw.GLFW.GLFW_KEY_TAB;
-import static org.lwjgl.glfw.GLFW.GLFW_MOD_CONTROL;
 
 /**
  * The promo director (dev only — {@code CLUB_PROMO=1}, inert otherwise): drives the client to a scenic
@@ -105,9 +102,12 @@ public final class ClubPromo {
         private boolean built, finished;
 
         private boolean creating;
+        private volatile String problem;
+        private volatile BlockPos camera;
 
         void tick(MinecraftClient client) {
             if (finished) return;
+            if (problem != null) { finish(); return; }
             if (cursor < 0) {
                 // No world? Make one. The promo does not borrow the player's world — it generates its own,
                 // from a fixed seed, so what the gallery shows is reproducible and nobody's save is touched.
@@ -119,6 +119,12 @@ public final class ClubPromo {
                     return;
                 }
                 if (mc.getServer() == null) return;
+                // Staging changes the world. A quick-play world must never be treated as our own.
+                if (!creating || !WORLD.equals(mc.getServer().getSaveProperties().getLevelName())) {
+                    problem = "Refused to stage a world not created by this run";
+                    finish();
+                    return;
+                }
                 build(); cursor = 0; wait = 40;
                 return;
             }
@@ -127,15 +133,15 @@ public final class ClubPromo {
             Step s = steps.get(cursor);
             if (s.until != null) {                       // a gate: hold here until the world is ready
                 boolean ok;
-                try { ok = s.until.getAsBoolean(); } catch (Throwable t) { ok = true; }
+                try { ok = s.until.getAsBoolean(); } catch (RuntimeException e) { problem = "Gate failed: " + e; return; }
                 if (ok || ++waited > s.timeout) {
-                    if (!ok) log.add("WARN  gate timed out after " + waited + " ticks");
+                    if (!ok) problem = "Gate timed out at step " + cursor + " after " + waited + " ticks";
                     cursor++; waited = 0;
                 }
                 return;
             }
             cursor++;
-            try { s.action.run(); } catch (Throwable t) { log.add("EXCEPTION: " + t); }
+            try { s.action.run(); } catch (RuntimeException e) { problem = "Step " + cursor + " failed: " + e; }
             wait = s.settle;
         }
 
@@ -166,6 +172,7 @@ public final class ClubPromo {
         private void until(int timeout, BooleanSupplier g) { steps.add(new Step(g, timeout)); }
 
         private void shot(String name) {
+            log.add("CAMERA " + mc.player.getBlockPos().toShortString());
             String file = String.format("promo-%02d-%s.png", shotNo++, name);
             //? if <1.21.5 {
             ScreenshotRecorder.saveScreenshot(mc.runDirectory, file, mc.getFramebuffer(), t -> {});
@@ -182,11 +189,11 @@ public final class ClubPromo {
 
         private void onServer(java.util.function.Consumer<MinecraftServer> job) {
             MinecraftServer server = mc.getServer();
-            if (server == null) { serverDone = true; return; }
+            if (server == null) { problem = "No server"; return; }
             serverDone = false;
             server.execute(() -> {
                 try { job.accept(server); }
-                catch (Throwable t) { log.add("EXCEPTION on server: " + t); }
+                catch (RuntimeException e) { problem = "Server step failed: " + e; }
                 finally { serverDone = true; }
             });
         }
@@ -223,7 +230,7 @@ public final class ClubPromo {
                 w.setWeather(6000, 0, false, false);                     // clear, and staying clear
                 purge(w);
                 ServerPlayerEntity sp = serverPlayer(server);
-                if (sp == null) return;
+                if (sp == null) throw new IllegalStateException("No local player");
                 sp.changeGameMode(GameMode.SPECTATOR);                   // no hotbar, no hand, no gravity
                 // A HUD with nothing in it sells nothing. The player is a spectator — invisible, weightless,
                 // and perfectly able to WEAR armour and carry effects, which is all our HUD reads. So the
@@ -254,7 +261,7 @@ public final class ClubPromo {
                     log.add("LANG  forced en_us for the shoot");
                 }
             });
-            step(120, () -> {});   // the resource reload is asynchronous — let it land before anything is shot
+            until(300, () -> mc.getOverlay() == null && "en_us".equals(mc.getLanguageManager().getLanguage()));   // the resource reload is asynchronous — let it land before anything is shot
 
             // Zoom ships on C, and so does vanilla's Save Toolbar Activator — so the popover, correctly, warns
             // about it. That warning is a real thing the OWNER still has to rule on (keep C, or move it), and
@@ -301,25 +308,13 @@ public final class ClubPromo {
             List<RegistryKey<Biome>> deep = List.of(
                     BiomeKeys.OLD_GROWTH_PINE_TAIGA, BiomeKeys.OLD_GROWTH_SPRUCE_TAIGA, BiomeKeys.TAIGA, BiomeKeys.FOREST);
 
-            // The menu opens on Combat, which holds exactly one card — an empty grid is not the shot. Two taps
-            // put it on Visuals, the category that shows what the mod actually is. (The panel is opaque, so
-            // the scrim it draws over the world does not matter: the compositor cuts the panel out and stands
-            // it on the clean frame below.)
-            // The clock matters more than the place. Minecraft's day: 0 = dawn, 6000 = noon, 12000 = the sun
-            // touching the horizon, 13000+ = night. The first cut shot the cherry grove at 23200 — an hour
-            // before sunrise — and photographed a black field under a moon. Golden hour is ~12200-12600
-            // (facing west, yaw ~90-120, so the low sun rakes across the frame instead of blinding it) and
-            // ~800-1500 in the morning (facing east, yaw ~270-300).
-            scene(new Scene("hero-peaks", peaks, 12250L, 112f, -8f, 18, () -> {
-                ClubMenuScreen m = new ClubMenuScreen();
-                mc.setScreen(m);
-                m.selectCategory("Visuals");    // by NAME — the menu reopens wherever the player last was
-            }));
-            scene(new Scene("world-peaks", peaks, 12250L, 112f, -8f, 18,
+            scene(new Scene("hero-peaks", peaks, 12250L, 112f, 8f, 18,
+                    () -> mc.setScreen(new ClubMenuScreen())));
+            scene(new Scene("world-peaks", peaks, 12250L, 112f, 8f, 18,
                     () -> mc.setScreen(null)));                            // …and the same vantage, with the HUD
             // The same vantage again with NOTHING of ours in it. The hero frame stands the menu on this one,
             // and a HUD chip left in the plate would sit under the headline looking like a leftover.
-            scene(new Scene("plate-peaks", peaks, 12250L, 112f, -8f, 18, () -> {
+            scene(new Scene("plate-peaks", peaks, 12250L, 112f, 8f, 18, () -> {
                 mc.setScreen(null);
                 hud(false);
             }));
@@ -327,39 +322,49 @@ public final class ClubPromo {
             // on again, so every frame AFTER the plate — the popover, the HUD shot, the editor — was silently
             // shot with no HUD in it. A scene that changes global state owns putting it back.
             step(2, () -> hud(true));
-            // Zoom's popover, open, over the ridge: Hold key / Strength / Smoothness — the rows the frame is
-            // about. Reached the way the harness reaches it (Tab into the grid, Space to open), because that
-            // path is already proven and a promo run must not invent its own way to drive the menu.
-            scene(new Scene("zoom-popover", peaks, 12250L, 112f, -8f, 18, () -> {
-                ClubMenuScreen m = new ClubMenuScreen();
-                mc.setScreen(m);
-                m.selectCategory("Visuals");                // Zoom is the first card there
-                tap(m, GLFW_KEY_TAB, 0);                    // → search
-                tap(m, GLFW_KEY_TAB, 0);                    // → grid, first card
-                tap(m, GLFW_KEY_SPACE, 0);                  // open its popover
+            scene(new Scene("zoom-popover", peaks, 12250L, 112f, 8f, 18, () -> {
+                ClubMenuScreen menu = new ClubMenuScreen();
+                mc.setScreen(menu);
+                tap(menu, org.lwjgl.glfw.GLFW.GLFW_KEY_SLASH, 0);
+                for (char c : "Zoom".toCharArray()) {
+                    //? if <1.21.9 {
+                    menu.charTyped(c, 0);
+                    //?} else {
+                    /*menu.charTyped(new net.minecraft.client.input.CharInput(c, 0));*/
+                    //?}
+                }
+                double[] at = menu.controlPoint("name/Zoom");
+                if (at == null) throw new IllegalStateException("Missing Zoom card");
+                //? if <1.21.9 {
+                menu.mouseClicked(at[0], at[1], 0);
+                menu.mouseReleased(at[0], at[1], 0);
+                //?} else {
+                /*var click = new net.minecraft.client.gui.Click(at[0], at[1], new net.minecraft.client.input.MouseInput(0, 0));
+                menu.mouseClicked(click, false);
+                menu.mouseReleased(click);*/
+                //?}
+                if (!"Zoom".equals(menu.selectedModuleName())) throw new IllegalStateException("Zoom did not open");
             }));
-
-            scene(new Scene("hud-cherry", pretty, 1400L, 250f, -14f, 6,
+            scene(new Scene("hud-cherry", pretty, 1400L, 250f, 12f, 6,
                     () -> mc.setScreen(null)));                            // the HUD, at first light, in pink
-            scene(new Scene("hud-taiga", deep, 12500L, 100f, -16f, 5,
+            scene(new Scene("hud-taiga", deep, 12500L, 100f, 10f, 5,
                     () -> mc.setScreen(null)));
-            // Item Scroll's gesture editor, over a real world. The harness shoots this screen too, but on the
-            // dev plain with mobs and a vanilla hotbar in frame — exactly the junk the owner threw the first
-            // gallery out for. A feature that ships as a headline gets photographed like one.
-            scene(new Scene("gestures-peaks", peaks, 12250L, 112f, -8f, 18,
-                    () -> mc.setScreen(new com.club.modules.itemscroll.GestureScreen(null))));
-
-            scene(new Scene("editor-taiga", deep, 12500L, 100f, -16f, 5,
+            scene(new Scene("editor-taiga", deep, 12500L, 100f, 10f, 5,
                     () -> mc.setScreen(new HudEditorScreen())));           // drag it where you want it
         }
 
         /** One staged frame: find the biome, stand there, set the hour, wait for the world to actually be
          *  there, aim, show the UI, shoot. */
         private void scene(Scene s) {
+            step(1, () -> {
+                mc.setScreen(null);
+                camera = null;
+                lastChunks = stableFor = 0;
+            });
             step(2, () -> onServer(server -> {
                 ServerWorld w = server.getOverworld();
                 ServerPlayerEntity sp = serverPlayer(server);
-                if (sp == null) return;
+                if (sp == null) throw new IllegalStateException("No local player");
                 w.setTimeOfDay(s.time());
                 // World.getSpawnPos() was replaced by getSpawnPoint(), a record carrying dimension+angles.
                 // Measured: getSpawnPos survives through 1.21.8 and is gone in 1.21.9 — NOT a 1.21.11 change.
@@ -379,7 +384,10 @@ public final class ClubPromo {
                     }
                 }
                 if (at == null) { at = from; log.add("MISS  " + s.name() + " — nothing within 3000 blocks, using spawn"); }
-                int y = w.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, at.getX(), at.getZ());
+                // An unloaded heightmap can return the world floor.
+                w.getChunk(at.getX() >> 4, at.getZ() >> 4);
+                int y = w.getTopY(Heightmap.Type.MOTION_BLOCKING, at.getX(), at.getZ());
+                camera = new BlockPos(at.getX(), y + s.eyeUp(), at.getZ());
                 //? if <1.21.5 {
                 sp.teleport(w, at.getX() + 0.5, y + s.eyeUp(), at.getZ() + 0.5, s.yaw(), s.pitch());
                 //?} else {
@@ -428,6 +436,8 @@ public final class ClubPromo {
         private boolean worldReady() {
             if (mc.world == null || mc.player == null) return false;
             BlockPos p = mc.player.getBlockPos();
+            if (!p.equals(camera) || !mc.world.getBlockState(p).isAir() || !mc.world.getBlockState(p.up()).isAir())
+                return false;
             if (!mc.world.getChunkManager().isChunkLoaded(p.getX() >> 4, p.getZ() >> 4)) return false;
             boolean ground = false;
             for (int dy = 1; dy <= 48 && !ground; dy++)
@@ -447,10 +457,11 @@ public final class ClubPromo {
         /** Everything that isn't the player leaves the frame. Mobs are the fastest way to make a promo shot
          *  look like a bug report. */
         private static void purge(ServerWorld w) {
-            // iterateEntities() walks live sections and can hand back a null — one NPE here aborted the sweep
-            // half-done, which is how a mob survives into a promo frame.
-            for (var e : w.iterateEntities())
-                if (e != null && !(e instanceof ServerPlayerEntity)) e.discard();
+            // Discarding while iterating a live section can leave the server stuck in hasNext().
+            var staged = new ArrayList<net.minecraft.entity.Entity>();
+            for (var entity : w.iterateEntities())
+                if (entity != null && !(entity instanceof ServerPlayerEntity)) staged.add(entity);
+            staged.forEach(net.minecraft.entity.Entity::discard);
         }
 
         /** A used piece of armour. Full durability everywhere reads as a debug room; a worn set reads as a
@@ -464,7 +475,7 @@ public final class ClubPromo {
         private void finish() {
             finished = true;
             HudManager.promo(false);
-            log.add("PROMO DONE — " + shotNo + " frames");
+            log.add(problem == null ? "PROMO DONE — " + shotNo + " frames" : "PROMO FAILED — " + problem);
             try {
                 java.nio.file.Files.writeString(mc.runDirectory.toPath().resolve("club-promo-report.txt"),
                         String.join("\n", log));

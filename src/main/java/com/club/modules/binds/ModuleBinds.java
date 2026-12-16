@@ -38,8 +38,8 @@ public final class ModuleBinds {
      * вероятно будут переключать во время боя".
      *
      * <p>A "Toggle key" row on all thirteen cards was clutter for its own sake. Nobody rebinds their hands
-     * mid-duel, picks a new swing animation between hits, or hot-keys the HUD editor. Three modules survive
-     * that test, and Zoom and Freelook get a HOLD key instead (see {@link HoldKeys}) — which is not a toggle
+     * mid-duel, picks a new swing animation between hits, or hot-keys the HUD editor. Two modules survive
+     * that test, and Zoom has a HOLD key (see {@link HoldKeys}) — which is not a toggle
      * at all: the key IS the feature.
      *
      * <p><b>This set is also the READ gate, not just the door.</b> {@link #init} registers only these, so a
@@ -58,7 +58,7 @@ public final class ModuleBinds {
     }
 
     /** Build the module registry once — record closures point at the live ClubConfig. HOLD modules
-     *  (Zoom, Freelook — see {@link HoldKeys}) are excluded: their key is the hold key, and a toggle
+     *  such as Zoom (see {@link HoldKeys}) are excluded: their key is the hold key, and a toggle
      *  bind on the SAME key flipped the module off on the very press that was meant to act (Stage 58).
      *  Excluding them here also makes any stale config entry inert, not just unreachable. */
     public static void init() {
@@ -67,6 +67,8 @@ public final class ModuleBinds {
             for (MenuContent.Module m : cat.modules())
                 if (m.hasToggle() && KEYED.contains(m.name()) && !HoldKeys.isHold(m.name())) flat.add(m);
         modules = flat;
+        down.clear();
+        reconciled = false;
     }
 
     private static boolean reconciled;
@@ -103,11 +105,12 @@ public final class ModuleBinds {
     /** END_CLIENT_TICK: fire pressed-edges of bound keys. Toggles only in-world (no screen); the held
      *  set is tracked always, so a screen close with a key still held is not a fresh press. */
     public static void tick(MinecraftClient mc) {
-        if (modules == null) return;
+        if (modules == null || ClubConfig.readOnlyReason() != null) return;
         if (!reconciled) reconcileOnce();   // first tick: the bound keys are the real (options.txt) ones now
         Map<String, String> binds = ClubConfig.get().moduleBinds;
         if (binds.isEmpty()) { down.clear(); return; }
-        boolean screen = mc.currentScreen != null;
+        boolean screen = mc.currentScreen != null || mc.getOverlay() != null || !mc.isWindowFocused()
+                || mc.world == null || mc.player == null;
         boolean healed = false;
         for (MenuContent.Module m : modules) {
             String t = binds.get(m.name());
@@ -116,7 +119,7 @@ public final class ModuleBinds {
             if (key == null) { binds.remove(m.name()); healed = true; down.remove(m.name()); continue; }  // drop junk
             if (key.getCategory() != InputUtil.Type.KEYSYM) { down.remove(m.name()); continue; }
             // A key a HOLD module is using never toggles as well: vanilla's Controls screen can rebind
-            // zoom/freelook onto a key a toggle bind owns, behind the popover's back (Stage 58).
+            // Zoom onto a key a toggle bind owns, behind the popover's back (Stage 58).
             if (HoldKeys.usesKey(t)) { down.remove(m.name()); continue; }
             boolean isDown = com.club.compat.Kbd.pressed(key.getCode());
             boolean was = down.contains(m.name());
@@ -145,7 +148,7 @@ public final class ModuleBinds {
         return key(t) == null ? null : t;
     }
 
-    /** The HOLD module currently sitting on this module's toggle key ("Zoom" / "Freelook"), or null.
+    /** The HOLD module currently sitting on this module's toggle key, or null.
      *
      *  <p>{@link #tick} refuses to fire a toggle whose key a hold module owns — correct (one press must
      *  not drive two actions), but it did it SILENTLY: vanilla's Controls screen can move Zoom onto a key
@@ -169,7 +172,7 @@ public final class ModuleBinds {
         if (translationKey == null) binds.remove(moduleName);
         else {
             binds.entrySet().removeIf(e -> !e.getKey().equals(moduleName) && translationKey.equals(e.getValue()));
-            HoldKeys.releaseKey(translationKey);   // …and from Zoom/Freelook's hold key, if it was theirs
+            HoldKeys.releaseKey(translationKey);
             binds.put(moduleName, translationKey);
         }
         down.remove(moduleName);   // a fresh bind must not inherit a stale held-edge

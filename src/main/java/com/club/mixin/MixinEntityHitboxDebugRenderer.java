@@ -64,7 +64,7 @@ public class MixinEntityHitboxDebugRenderer {
         // GizmoDrawer.addLine -> VertexConsumer.lineWidth(...) i.e. MC's SHADER line expansion, not raw
         // glLineWidth, so it thickens reliably (measured against the 1.21.11 jar). width 1.0 => stroked(color)
         // (==2.5) is byte-identical to today; above that scales the stroke.
-        float w = HitboxState.lineWidth;
+        float w = HitboxState.widthFor(entity instanceof net.minecraft.entity.player.PlayerEntity);
         DrawStyle boxStyle = w <= 1.0f ? DrawStyle.stroked(color) : DrawStyle.stroked(color, 2.5f * w);
         GizmoDrawing.box(entity.getBoundingBox().offset(delta), boxStyle);
         GizmoDrawing.point(lerpedPos, color, 2.0f);

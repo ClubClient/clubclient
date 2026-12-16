@@ -37,15 +37,19 @@ class HitDistanceLogicTest {
         assertEquals(Math.sqrt(18), d, 1e-9);
     }
 
-    // --- visibility window: live for 10 s after the hit, hidden before any hit ---
+    // --- visibility window: live for 1.5 s after the hit, hidden before any hit ---
+    @Test void aClockRollbackDoesNotKeepAnOldDistanceAlive() {
+        assertFalse(HitDistanceTracker.within(19_999, 20_000));
+    }
+
     @Test void withinRightAfterHit() {
         assertTrue(HitDistanceTracker.within(1_000_000, 1_000_000));
     }
-    @Test void withinJustBeforeTenSeconds() {
-        assertTrue(HitDistanceTracker.within(1_000_000 + 9_999, 1_000_000));
+    @Test void withinJustBeforeWindowEnd() {
+        assertTrue(HitDistanceTracker.within(1_000_000 + 1_499, 1_000_000));
     }
-    @Test void notWithinAtTenSeconds() {
-        assertFalse(HitDistanceTracker.within(1_000_000 + 10_000, 1_000_000));
+    @Test void notWithinAtWindowEnd() {
+        assertFalse(HitDistanceTracker.within(1_000_000 + 1_500, 1_000_000));
     }
     @Test void notWithinBeforeAnyHit() {                 // lastHitAt == 0 → never shown
         assertFalse(HitDistanceTracker.within(1_000_000, 0));

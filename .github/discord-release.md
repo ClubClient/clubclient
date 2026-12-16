@@ -1,20 +1,13 @@
-**Saturation** 🍗
-An AppleSkin-style read on food and hunger — your saturation drawn over the hunger bar, and a preview of the hunger, saturation and hearts a piece of food restores, before you eat it. New module in Misc, off by default. It reads client-side values only, so it works the same on any server.
+If you’ve spent half an hour getting your HUD just right, you can finally take it with you. Open **Settings Transfer** in your old instance, copy your profile and pick just the HUD in the new one. Your keybinds stay put.
 
-**Hitboxes** 📦
-Vanilla's F3+B, cleaned up: one clean outline instead of the white-box-and-two-lines clutter, coloured from the palette, line width your choice. It restyles the game's own boxes — no reach, no ESP, never through a wall.
+**Six new swings** bring the total to 12, including vanilla. Try Flick, Helix, Echo, Glide, Bloom or Vault. You can scrub through the preview and compare each one with the original swing.
 
-**Hit Distance** 🎯
-A HUD readout of how far away your last hit landed — in blocks, held for ten seconds, gone until you hit again. What you did, not a rangefinder on what you might do.
+**Right Shift → /** searches the new menu. There’s a Russian interface, three HUD styles and **Ctrl+Z** for the last 32 edits.
 
-**A new settings panel** 🎛️
-Right-click a module and its settings open in a slim panel down the side instead of shoving the card grid around. Left-click toggles, right-click configures. Square cards, palette swatches, and a Reset that finally leaves your on/off switches alone.
+Two optional alerts are waiting in the menu. **Wear Alert** chimes at 10% durability. **Hit Outline** marks a player in white for 10 seconds after the server reports damage from you. Both start off.
 
-**A fourth Minecraft version: 1.21.6** 🧩
-One source, four jars — 1.21.1, 1.21.6, 1.21.8 and 1.21.11. Same modules, same menu, same config.
+If you’re coming from 0.1.6, Hit Distance now lasts 1.5 seconds. We’ve also removed Freelook and Item Scrolling.
 
-• 🍗 Saturation — AppleSkin-style food info (Misc, off by default)
-• 📦 Hitboxes — vanilla F3+B, restyled from the palette
-• 🎯 Hit Distance — last-hit range on the HUD
-• 🎛️ New docked settings panel — left-click toggles, right-click configures
-• 🧩 1.21.6 joins 1.21.1 / 1.21.8 / 1.21.11
+Grab the file for your Minecraft version below. You’ll need Java 21, Fabric Loader and Fabric API.
+
+Which swing are you keeping? Show us your pick and your HUD! ♣

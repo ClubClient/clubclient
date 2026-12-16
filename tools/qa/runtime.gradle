@@ -1,0 +1,15 @@
+allprojects { p ->
+    p.afterEvaluate {
+        if(p.tasks.findByName("runClient")!=null) {
+            def run = p.tasks.getByName("runClient")
+            p.tasks.register("clubRuntimeData") {
+                dependsOn("configureLaunch", "classes")
+                doLast {
+                    def dump = [cp:run.classpath.files.collect{it.absolutePath}, main:run.mainClass.get(),
+                        args:run.args, jvm:run.allJvmArgs, dir:run.workingDir.absolutePath]
+                    new File(p.buildDir,"qa-runtime.json").text=groovy.json.JsonOutput.toJson(dump)
+                }
+            }
+        }
+    }
+}

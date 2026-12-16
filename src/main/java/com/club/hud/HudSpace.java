@@ -27,12 +27,9 @@ public final class HudSpace {
     /** Club canvas units. */
     private static final int CLUB_UNITS = 1;
 
-    private static boolean done;
-
-    /** First HUD frame: convert the saved coordinates if they were written in the old space. */
+    /** Convert a loaded or imported profile on its first HUD frame in the old coordinate space. */
     public static void migrate(MinecraftClient mc) {
-        if (done || mc == null) return;
-        done = true;
+        if (mc == null) return;
 
         ClubConfig.Hud h = ClubConfig.get().hud;
         if (h.space != null && h.space == CLUB_UNITS) return;   // already ours
@@ -44,7 +41,7 @@ public final class HudSpace {
         }
 
         int scaledH = mc.getWindow().getScaledHeight();
-        if (scaledH <= 0) { done = false; return; }             // no window yet — try again next frame
+        if (scaledH <= 0) return;
         float f = ClubCanvas.HEIGHT / scaledH;
 
         h.armorX  = conv(h.armorX,  f); h.armorY  = conv(h.armorY,  f);
@@ -52,6 +49,7 @@ public final class HudSpace {
         h.targetX = conv(h.targetX, f); h.targetY = conv(h.targetY, f);
         h.infoX   = conv(h.infoX,   f); h.infoY   = conv(h.infoY,   f);
         h.sprintX = conv(h.sprintX, f); h.sprintY = conv(h.sprintY, f);
+        h.hitDistanceX = conv(h.hitDistanceX, f); h.hitDistanceY = conv(h.hitDistanceY, f);
 
         h.space = CLUB_UNITS;
         ClubConfig.save();
@@ -60,6 +58,4 @@ public final class HudSpace {
     /** Scale one saved coordinate; -1 (auto) is a decision, not a position, and survives untouched. */
     private static int conv(int v, float f) { return v < 0 ? v : Math.round(v * f); }
 
-    /** Harness seam: re-arm the one-shot so a test can drive the migration deliberately. */
-    public static void resetForTest() { done = false; }
 }

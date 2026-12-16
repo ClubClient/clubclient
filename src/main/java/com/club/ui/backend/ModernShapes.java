@@ -156,13 +156,32 @@ public final class ModernShapes implements UiRenderer {
      */
     @Override public void gradient(float x, float y, float w, float h, float radius, int a, int b, Axis axis) {
         // Winding is TL, BL, BR, TR.
-        if (axis == Axis.VERTICAL) shape(x, y, w, h, radius, 0f, 0f, a, b, b, a);   // top -> bottom
-        else                       shape(x, y, w, h, radius, 0f, 0f, a, a, b, b);   // left -> right
+        switch (axis) {
+            case HORIZONTAL -> shape(x, y, w, h, radius, 0f, 0f, a, a, b, b);
+            case VERTICAL -> shape(x, y, w, h, radius, 0f, 0f, a, b, b, a);
+            case DIAGONAL -> {
+                int middle = Color.lerp(a, b, .5f);
+                shape(x, y, w, h, radius, 0f, 0f, a, middle, b, middle);
+            }
+            case CORNER -> {
+                if (Color.af(b) > 0) roundedRect(x, y, w, h, radius, b);
+                shape(x, y, w, h, radius, ShapePipe.CORNER_GRADIENT, 0f, a, a, a, a);
+            }
+        }
     }
 
     // -------------------------------------------------------------------------
     // Glow / shadow — the quad grows, the SDF box does not
     // -------------------------------------------------------------------------
+
+    @Override public void softGradient(float x, float y, float w, float h, float radius, float feather, int a, int b) {
+        int mid = Color.lerp(a, b, .5f);
+        shape(x, y, w, h, radius, -Math.max(feather, 1f / ShapePipe.EDGE_SCALE), feather, a, mid, b, mid);
+    }
+
+    @Override public void cloverShadow(float x, float y, float w, float h, float scale, int tint) {
+        shape(x, y, w, h, 5.5f * scale, ShapePipe.CLOVER_SHADOW, 9f * scale, tint, tint, tint, tint);
+    }
 
     @Override public void glow(float x, float y, float w, float h, float radius, float size, int color) {
         shape(x, y, w, h, radius, -Math.max(size, 1f / ShapePipe.EDGE_SCALE), size, color, color, color, color);
@@ -295,7 +314,7 @@ public final class ModernShapes implements UiRenderer {
 
     @Override public void popOpacity() { if (opacityTop > 0) --opacityTop; }
 
-    private float currentOpacity() { return (opacityTop == 0) ? 1f : opacityStack[opacityTop - 1]; }
+    @Override public float currentOpacity() { return (opacityTop == 0) ? 1f : opacityStack[opacityTop - 1]; }
 
     // -------------------------------------------------------------------------
     // The one funnel every shape goes through

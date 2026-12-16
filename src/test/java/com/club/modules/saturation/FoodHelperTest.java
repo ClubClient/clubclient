@@ -16,6 +16,13 @@ class FoodHelperTest {
     private static final float EPS = 1e-4f;
 
     /** Below the regen floor (food &lt; 18) nothing regenerates, so nothing is previewed. */
+    @Test void paysExhaustionBeforeConsumingAnotherFoodPoint() {
+        assertEquals(2f, FoodHelper.estimatedHealthIncrement(19, 0, 0, 1, 20), EPS);
+        assertEquals(1f, FoodHelper.estimatedHealthIncrement(19, 0, 3, 1, 20), EPS);
+        assertEquals(0f, FoodHelper.estimatedHealthIncrement(18, 0, 5, 1, 20), EPS);
+        assertTrue(FoodHelper.estimatedHealthIncrement(19, 3, 0, 1, 20) > 2f);
+    }
+
     @Test
     void noRegenBelow18() {
         assertEquals(0f, FoodHelper.estimatedHealthIncrement(17, 17f, 0f, 10f, 20f), EPS);

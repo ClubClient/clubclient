@@ -1,5 +1,47 @@
 # Changelog
 
+## v0.1.7
+
+![ClubClient 0.1.7](https://raw.githubusercontent.com/ClubClient/clubclient/v0.1.7/docs/gallery/06-Update.jpg)
+
+ClubClient 0.1.7 is here! Open the menu with **Right Shift** and press **/**. Try searching for **Animations** first. There are twice as many swings to choose from, and you can play them back right in the menu.
+
+### Six new swings
+
+**Flick, Helix, Echo, Glide, Bloom and Vault** join the lineup. The five older custom swings have new motion and new names. Classic is now Arc, Thrust is Pulse, Overhead is Rise, Short Slash is Sweep and Spin is Orbit. The saved preset IDs are unchanged.
+
+That makes 12 choices including vanilla. Pick one, adjust speed and amplitude, then drag the timeline to compare the same point in both swings. Low Shield and Small Totem now have independent switches.
+
+### A new home for your settings
+
+- You can now search all categories from one list. Use the switch to toggle a module or the arrow to open its settings. The header shows your current Zoom key.
+- The menu follows Minecraft’s language. The Russian interface understands both Russian and English module names.
+- Choose **Clover**, **Air** or **Contrast** for your HUD. Move widgets with the arrow keys, hold Shift for larger steps and use **Ctrl+Z** to undo up to 32 changes per editing session. Effect levels now sit next to their icons.
+- Copy a profile between instances or bring over just the HUD. Preview changes to modules, keys, particles and layout before importing. A merge keeps local keys on conflict. You can review the latest pre-import backup from Settings Transfer.
+
+### Two optional alerts
+
+**Wear Alert** plays a chime when armor or a held item drops to 10% durability or lower. Try the test sound in its settings.
+
+**Hit Outline** draws a white outline around a player for 10 seconds when the server reports damage attributed to you. Solid walls hide it. Both alerts start off in a fresh profile.
+
+**Hit Distance** now stays on screen for 1.5 seconds, down from 10. It measures distance at the moment you attempt an attack. Only the server can confirm damage.
+
+### Other changes since 0.1.6
+
+- Safe Mode can pause Club after an interrupted launch or a HUD failure, so you can get back into the game and check your settings.
+- Fixed chat history spacing and false key conflicts with debug shortcuts such as F3+C. The fire overlay can return if the burning indicator fails to render.
+- Healing estimates in the food preview are limited to single-player.
+- **Freelook and Item Scrolling have been removed.** Background FPS remains exclusive to 1.21.1.
+
+![The swing preview in ClubClient](https://raw.githubusercontent.com/ClubClient/clubclient/v0.1.7/docs/gallery/03-Animations.jpg)
+
+### Updating
+
+Choose **one** file for Minecraft **1.21.1**, **1.21.6**, **1.21.8** or **1.21.11**. Close the game, back up `config/club_settings.json` and replace the old Club JAR in `mods`. You’ll need Java 21, Fabric Loader and Fabric API. Check your server’s rules before enabling features.
+
+Thanks to everyone who’s been playing with Club since 0.1.6. We’d love to see your new HUD in [Discord](https://discord.gg/kq2DYuTQnW).
+
 ## v0.1.6
 
 **Saturation — the hunger bar, read in full.** A new module in Misc, off until you turn it on. It draws what

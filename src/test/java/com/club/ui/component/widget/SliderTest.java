@@ -15,6 +15,18 @@ class SliderTest {
     @Test void formatIntegerVsFractional() {
         assertEquals("4",   Slider.format(4f, 1f));
         assertEquals("4.2", Slider.format(4.2f, 0.1f));
+        assertEquals("1.00", Slider.format(1f, 0.05f));
+        assertEquals("1.05", Slider.format(1.05f, 0.05f));
+        assertEquals("1.10", Slider.format(1.1f, 0.05f));
+    }
+
+    @Test void externalUpdatesDoNotCommitAnotherGesture() {
+        Slider s = new Slider(1, .5f, 2, .05f)
+                .onChange(v -> fail("wrote back")).onRelease(() -> fail("saved"));
+        s.syncValue(.5f);
+        assertEquals(.5f, s.value());
+        s.syncValue(1.05f);
+        assertEquals(1.05f, s.value(), .0001f);
     }
 
     @Test void dragMapsMouseToValue() {

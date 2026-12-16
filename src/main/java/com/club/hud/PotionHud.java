@@ -8,15 +8,19 @@ import java.util.List;
 
 /**
  * Active-effects DATA source for the V2 Effects HUD ({@code com.club.ui.hud.EffectsElement}): the
- * effect list, sorted expiring-first. Rendering lives in V2; this class is data-only. (The name +
- * countdown formatters were removed with Stage 14's icon-only Effects element — no text on the HUD.)
+ * Active effects, with harmful effects first and the shortest remaining durations first.
  */
 public final class PotionHud {
     private PotionHud() {}
 
     public static List<StatusEffectInstance> effects(MinecraftClient mc) {
         List<StatusEffectInstance> list = new ArrayList<>(mc.player.getStatusEffects());
-        list.sort((a, b) -> Integer.compare(a.getDuration(), b.getDuration())); // expiring first
+        list.removeIf(effect -> !effect.shouldShowIcon() || !effect.isInfinite() && effect.getDuration() <= 0);
+        list.sort(java.util.Comparator
+                .comparing((StatusEffectInstance effect) -> effect.getEffectType().value().getCategory()
+                        != net.minecraft.entity.effect.StatusEffectCategory.HARMFUL)
+                .thenComparingInt(effect -> effect.isInfinite() ? Integer.MAX_VALUE : effect.getDuration())
+                .thenComparing(effect -> effect.getEffectType().value().getTranslationKey()));
         return list;
     }
 }

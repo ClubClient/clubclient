@@ -7,9 +7,7 @@ import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 
 /**
- * HOLD modules (Zoom, Freelook) — the ones whose key is held to act, not tapped to toggle. Their key
- * IS a real vanilla {@link KeyBinding} (so it also shows up in Options → Controls → Club), and the
- * "Hold key" row in their popover rebinds THAT binding.
+ * The Zoom hold key. The Club row edits the same binding as Options → Controls → Club.
  *
  * <p>Why this class exists (Stage 58, owner bug: "зум через раз прожимается / отлагивает туда сюда"):
  * before, every module's popover offered a per-module TOGGLE bind ({@link ModuleBinds}). Binding Zoom
@@ -22,7 +20,7 @@ public final class HoldKeys {
     private HoldKeys() {}
 
     /** The hold modules, by menu name. */
-    static final String[] NAMES = {"Zoom", "Freelook"};
+    static final String[] NAMES = {"Zoom"};
 
     /** Module names whose "hotkey" is a hold key, not a toggle bind. */
     public static boolean isHold(String moduleName) {
@@ -33,11 +31,7 @@ public final class HoldKeys {
     /** The vanilla binding a hold module acts on, or null. Resolved lazily — the bindings only exist
      *  after {@code ClubClient.onInitializeClient} has registered them. */
     public static KeyBinding of(String moduleName) {
-        return switch (moduleName) {
-            case "Zoom" -> ClubClient.zoomKey;
-            case "Freelook" -> ClubClient.freelookKey;
-            default -> null;
-        };
+        return isHold(moduleName) ? ClubClient.zoomKey : null;
     }
 
     /** English name of the currently bound key ("C", "Left Alt"), or null when unbound. */
@@ -53,16 +47,16 @@ public final class HoldKeys {
         KeyBinding kb = of(moduleName);
         if (kb == null) return;
         InputUtil.Key k = (key == null) ? InputUtil.UNKNOWN_KEY : key;
-        if (k != InputUtil.UNKNOWN_KEY) steal(moduleName, k.getTranslationKey());
+        if (k != InputUtil.UNKNOWN_KEY) ModuleBinds.releaseKey(k.getTranslationKey());
         apply(kb, k);
     }
 
-    /** Restore the hold key to its factory default (Zoom → C, Freelook → Left Alt). */
+    /** Restore the Zoom key to C. */
     public static void reset(String moduleName) {
         KeyBinding kb = of(moduleName);
         if (kb == null) return;
         InputUtil.Key def = kb.getDefaultKey();
-        steal(moduleName, def.getTranslationKey());
+        ModuleBinds.releaseKey(def.getTranslationKey());
         apply(kb, def);
     }
 
@@ -76,12 +70,13 @@ public final class HoldKeys {
      * One key = one CLUB action, enforced every tick instead of only at capture (Stage 62).
      *
      * <p>The popover refuses to bind a module to the key that opens the menu — but vanilla's own Controls
-     * screen lists all three Club bindings side by side and will happily put Zoom on Right Shift. That
+     * screen lists both Club bindings side by side and will happily put Zoom on Right Shift. That
      * used to be a trap with no way out: the menu key and the hold key then raced for vanilla's
      * single-winner dispatch map, and if the menu key lost, the menu could not be opened — and the bind
      * could only be fixed from the menu. The menu key wins here because it is the only way back in.</p>
      */
     public static void reconcileMenuKey() {
+        if (com.club.config.ClubConfig.readOnlyReason() != null) return;
         KeyBinding menu = ClubClient.openMenuKey;
         if (menu == null || menu.isUnbound()) return;
         String t = menu.getBoundKeyTranslationKey();
@@ -109,17 +104,6 @@ public final class HoldKeys {
         if (translationKey == null) return;
         for (String name : NAMES) {
             KeyBinding kb = of(name);
-            if (kb != null && translationKey.equals(kb.getBoundKeyTranslationKey()))
-                apply(kb, InputUtil.UNKNOWN_KEY);
-        }
-    }
-
-    /** One key = one Club action: drop the toggle bind on this key and unbind the OTHER hold key using it. */
-    private static void steal(String moduleName, String translationKey) {
-        ModuleBinds.releaseKey(translationKey);
-        for (String other : new String[] {"Zoom", "Freelook"}) {
-            if (other.equals(moduleName)) continue;
-            KeyBinding kb = of(other);
             if (kb != null && translationKey.equals(kb.getBoundKeyTranslationKey()))
                 apply(kb, InputUtil.UNKNOWN_KEY);
         }

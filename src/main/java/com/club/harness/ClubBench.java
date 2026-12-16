@@ -121,10 +121,24 @@ public final class ClubBench {
         private final List<HudProfiler.Snapshot> on = new ArrayList<>();
         private final List<Integer> offEntities = new ArrayList<>(), onEntities = new ArrayList<>();
 
-        private boolean invalid;
+        private boolean invalid, anyInvalid, measuring;
         private final List<String> invalidWhy = new ArrayList<>();
 
-        private void invalidate(String why) { invalid = true; invalidWhy.add(why); }
+        private void invalidate(String why) {
+            invalid = anyInvalid = true;
+            invalidWhy.add(why);
+        }
+
+        private void beginArm() {
+            if (measuring) {
+                invalid = false;
+                invalidWhy.clear();
+            }
+            measuring = true;
+            off.clear(); on.clear();
+            offEntities.clear(); onEntities.clear();
+            offSkipped.clear(); onSkipped.clear();
+        }
 
         // ---- driver ---------------------------------------------------------
 
@@ -147,16 +161,16 @@ public final class ClubBench {
             Step s = steps.get(cursor);
             if (s.until != null) {
                 boolean ok;
-                try { ok = s.until.getAsBoolean(); } catch (Throwable t) { ok = true; }
+                try { ok = s.until.getAsBoolean(); } catch (Throwable t) { invalidate("gate exception " + t); ok = true; }
                 if (!ok && ++waited <= s.timeout) return;
                 if (!ok) invalidate("a gate timed out after " + waited + " ticks (" + cursor + ")");
                 cursor++; waited = 0;
-                try { s.action.run(); } catch (Throwable t) { report.add("EXCEPTION: " + t); }
+                try { s.action.run(); } catch (Throwable t) { invalidate("step exception " + t); report.add("EXCEPTION: " + t); }
                 wait = s.settle;
                 return;
             }
             cursor++;
-            try { s.action.run(); } catch (Throwable t) { report.add("EXCEPTION: " + t); }
+            try { s.action.run(); } catch (Throwable t) { invalidate("step exception " + t); report.add("EXCEPTION: " + t); }
             wait = s.settle;
         }
 
@@ -195,7 +209,7 @@ public final class ClubBench {
             serverDone = false;
             server.execute(() -> {
                 try { job.accept(server); }
-                catch (Throwable t) { report.add("EXCEPTION on server: " + t); }
+                catch (Throwable t) { invalidate("server exception " + t); report.add("EXCEPTION on server: " + t); }
                 finally { serverDone = true; }
             });
         }
@@ -260,8 +274,8 @@ public final class ClubBench {
             // If it shows up there and not here, that IS the headline, and it is a strong one: it helps
             // exactly when your processor is the thing that is struggling. If it shows up in neither, the
             // feature was not worth building, and we will have learned that from the instrument.
-            arm("GPU-BOUND — the typical machine (1920x1080, render distance 12, fancy)", this::pinGpuBound);
-            arm("CPU-BOUND — the machine that needs us (640x360, render distance 2, fast)", this::pinCpuBound);
+            arm("Window size, render distance 12, fancy", this::pinGpuBound);
+            arm("Small window, render distance 2, fast", this::pinCpuBound);
             step(2, this::restoreWindow);
         }
 
@@ -270,6 +284,7 @@ public final class ClubBench {
             Settle gate = new Settle();
             step(2, () -> {
                 report.add("");
+                beginArm();
                 report.add("======== " + name + " ========");
                 pin.run();
             });
@@ -277,7 +292,7 @@ public final class ClubBench {
             step(2, () -> mc.setScreen(null));
             steps.add(new Step(() -> report.add(String.format(
                     "INFO  settle: %d probe windows, %.0f fps, frame %.2f ms",
-                    gate.windows, gate.lastFps, gate.lastFrameMs)), 2, gate, 900));
+                    gate.windows, gate.lastFps, gate.lastFrameMs)), 2, gate, 1800));
             // Validate AFTER the gate, never before it: the entity counter reads zero until the client has
             // actually rendered a few frames, and a scene check that runs too early condemns a good run.
             step(2, this::validate);
@@ -532,10 +547,13 @@ public final class ClubBench {
                     + " iris=" + FabricLoader.getInstance().isModLoaded("iris"));
             report.add("");
 
-            if (off.size() < BLOCKS || on.size() < BLOCKS) invalidate("not every block produced a window");
+            int pairs = java.util.stream.IntStream.of(off.size(), on.size(), offEntities.size(),
+                    onEntities.size(), offSkipped.size(), onSkipped.size()).min().orElse(0);
+            if (pairs != BLOCKS || off.size() != BLOCKS || on.size() != BLOCKS)
+                invalidate("not every block produced a complete window");
 
             report.add("== blocks (interleaved, one session) ==");
-            for (int i = 0; i < Math.min(off.size(), on.size()); i++) {
+            for (int i = 0; i < pairs; i++) {
                 report.add(String.format("  pair %d — cull OFF: frame %.2f ms (%.0f fps, %d frames, %d entities, "
                         + "%d entities considered, %d culled)  |  cull ON: frame %.2f ms (%.0f fps, %d frames, "
                         + "%d entities considered, %d culled)",
@@ -595,7 +613,7 @@ public final class ClubBench {
             StringBuilder pd = new StringBuilder();
             int negatives = 0;
             List<Double> deltas = new ArrayList<>();
-            for (int i = 0; i < Math.min(off.size(), on.size()); i++) {
+            for (int i = 0; i < pairs; i++) {
                 double d = (on.get(i).frameMs() - off.get(i).frameMs()) / off.get(i).frameMs();
                 deltas.add(d);
                 if (d < 0) negatives++;
@@ -652,21 +670,19 @@ public final class ClubBench {
                             + "floor is %.1f%%)", paired * 100, noise * 100),
                     paired <= bar);
 
-            // The verdict is per ARM. Clear, so the next arm measures itself and not the last one's memory.
-            off.clear(); on.clear();
-            offEntities.clear(); onEntities.clear();
-            offSkipped.clear(); onSkipped.clear();
         }
 
         private void finish() {
             finished = true;
             report.add("");
             report.add("BENCH DONE — " + passed + " passed, " + failed + " failed"
-                    + (invalid ? ", RUN INVALID" : ""));
+                    + (anyInvalid ? ", RUN INVALID" : ""));
             try {
                 Path p = mc.runDirectory.toPath().resolve("club-bench-report.txt");
                 Files.writeString(p, String.join("\n", report));
-            } catch (IOException ignored) {}
+             } catch (IOException error) {
+                com.club.ClubMod.LOGGER.error("[Club] Test report write failed", error);
+            }
             mc.scheduleStop();
         }
     }

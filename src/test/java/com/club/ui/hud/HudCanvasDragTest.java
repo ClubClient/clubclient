@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class HudCanvasDragTest {
     /** A headless element backed by plain ints (no ClubConfig / MC). */
-    static final class FakeElement extends HudElement {
+    static class FakeElement extends HudElement {
         int x, y; float scale; final int cw, ch;
         FakeElement(String id, int x, int y, float scale, int cw, int ch) { super(id); this.x=x; this.y=y; this.scale=scale; this.cw=cw; this.ch=ch; }
         @Override public int cfgX() { return x; }
@@ -20,6 +20,30 @@ class HudCanvasDragTest {
         @Override public void paint(UiContext c, net.minecraft.client.MinecraftClient mc, float ox, float oy, float s, boolean live) {}
         @Override protected boolean live(net.minecraft.client.MinecraftClient mc) { return false; } // sample sizing, no MC
         @Override public int[] box(net.minecraft.client.MinecraftClient mc) { return scaledBox(x, y, cw, ch, scale); }
+    }
+
+    @Test void armorColorsMatchDisplayedValuesAtBothBoundaries() {
+        for (int p = 0; p <= 100; p++) {
+            int color = p < 25 ? ArmorReadout.LOW : p < 60 ? ArmorReadout.WARN : com.club.ui.theme.ClubSurfaces.TEXT;
+            assertEquals(color, ArmorReadout.color(ArmorReadout.percent(p, 100)));
+        }
+        assertEquals(59, ArmorReadout.percent(599, 1000));
+        assertEquals(24, ArmorReadout.percent(249, 1000));
+        assertEquals(1, ArmorReadout.percent(1, 429));
+        assertEquals(com.club.ui.theme.ClubSurfaces.TEXT, ArmorReadout.color(ArmorReadout.percent(0, 0)));
+    }
+
+    @Test void invalidGeometryOnlyDisablesTheFailingWidget() {
+        var broken = new FakeElement("invalid-geometry", 8, 8, 1, 25, 16) {
+            @Override public int[] box(net.minecraft.client.MinecraftClient mc) { throw new IllegalStateException("test"); }
+        };
+        var normal = new FakeElement("valid-geometry", 8, 8, 1, 25, 16);
+        var canvas = new HudCanvas(false).add(broken).add(normal);
+        canvas.setScreen(400, 300);
+        canvas.layoutFromConfig(null, false);
+        assertTrue(HudCanvas.failed(broken.id));
+        assertSame(normal, canvas.visibleElement(normal.id));
+        assertEquals(8, normal.xLeft());
     }
 
     @Test void dragMovesElementByGrabOffsetAndPersistsOnRelease() {

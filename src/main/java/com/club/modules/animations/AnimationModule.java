@@ -17,7 +17,7 @@ public final class AnimationModule {
 
     public static boolean enabled() { return ClubConfig.get().animations.enabled; }
 
-    /** False for the Vanilla passthrough or when disabled — then the stock swing is kept. */
+    /** Whether a preset replaces the stock swing path with its own pose. */
     public static boolean overridesVanillaSwing() {
         return enabled() && type() != AnimationType.VANILLA;
     }
@@ -30,21 +30,24 @@ public final class AnimationModule {
         if (swing <= 0.001f || !enabled()) return null;
         AnimationType t = type();
         if (t == AnimationType.VANILLA) return null;
-        float amp = Mth.clamp(ClubConfig.get().animations.amplitude, 0.5f, 1.5f);
-        return t.sample(out, Mth.clamp(swing, 0f, 1f), amp, arm);
+        return t.sample(out, Mth.clamp(swing, 0f, 1f), amplitude(), arm);
     }
 
-    /**
-     * Swing duration scale from the speed setting; 1.0 means "leave the vanilla duration alone".
-     *
-     * <p>Gated on {@link #overridesVanillaSwing()}, NOT on {@link #enabled()} — "a ban at the door is not a
-     * ban in the act". {@link AnimationType#VANILLA} is already short-circuited to {@code null} in
-     * {@link #pose}, so the passthrough cannot DRAW; but while this read was gated on {@code enabled()} it
-     * could still RESCALE, and picking "Vanilla" with the Speed slider off 1.0 handed the player a stock
-     * swing running at the wrong duration. The passthrough must be a passthrough on both paths.
-     */
+    /** The enabled Vanilla preset keeps the stock arc and lets the player tune it. */
+    public static float vanillaAmplitude() {
+        return enabled() && type() == AnimationType.VANILLA ? amplitude() : 1f;
+    }
+
+    public static float amplitude() {
+        return enabled() ? Mth.clamp(ClubConfig.get().animations.amplitude, .5f, 1.5f) : 1f;
+    }
+
     public static float speed() {
-        if (!overridesVanillaSwing()) return 1.0f;
-        return Mth.clamp(ClubConfig.get().animations.speed, 0.5f, 2.0f);
+        return enabled() ? Mth.clamp(ClubConfig.get().animations.speed, .5f, 2f) : 1f;
+    }
+
+    public static int swingTicks(int original, float speed) {
+        // A one-tick custom swing resets before it can have a nonzero sample.
+        return Math.abs(speed - 1f) <= .001f ? original : Math.max(2, Math.round(original / speed));
     }
 }

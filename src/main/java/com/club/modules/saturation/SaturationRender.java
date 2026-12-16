@@ -6,117 +6,118 @@ import net.minecraft.entity.player.HungerManager;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemStack;
 
-/**
- * Draws AppleSkin's food/hunger information onto the vanilla food and health bars — the SATURATION reserve
- * and the ghost preview of what a held food would restore.
- *
- * <p><b>No exhaustion line.</b> AppleSkin also draws an exhaustion bar, but vanilla never syncs exhaustion to
- * a remote client (only single-player has the real value), so it could only ever be honest in single-player.
- * Rather than a feature that appears and vanishes with the connection, it was removed outright (owner call):
- * the module now behaves the same everywhere. The one remaining reader of exhaustion is the health-regen
- * estimate below, where it is one input among health/food/saturation and degrades gracefully to ~0 on a
- * server — an approximation, not a bar that reads silently empty.</p>
- *
- * <p><b>Flat by choice, not by limitation.</b> AppleSkin ships its own pixel-art icon sheet; Club's design is
- * frozen flat-dark, and copying another mod's texture is a licence question besides. So the behaviour is
- * reproduced faithfully — same anchors, same proportions, same right-to-left alignment as the vanilla bar —
- * but drawn with {@link DrawContext#fill}, which is identical on all four versions and needs no
- * {@code //?} split. The exact look against AppleSkin's sprites is the owner's in-game (EYE) call; the numbers
- * and positions behind it are not.</p>
- *
- * <p>Every method here assumes the caller ({@link com.club.mixin.MixinInGameHud}) has already checked
- * {@code ClubConfig.saturation} — off means these are never reached and the vanilla bar is untouched.</p>
- */
+/** Overlays are aligned to the actual vanilla sprites, including low-food shake and multiple heart rows. */
 public final class SaturationRender {
     private SaturationRender() {}
+    private static final String[] HEART = {".........",".##...##.",".###.###.",".#######.",".#######.","..#####..","...###...","....#....","........."};
+    private static final int[] foodX = new int[10], foodY = new int[10];
+    private static int[] heartX = new int[32], heartY = new int[32];
+    private static int foods, hearts;
 
-    private static final int ROW_W = 81;       // 10 icons: right − i*8 − 9, i∈0..9 ⇒ 81px wide
-    private static final int ICON_H = 9;
+    public static void beginFood() { foods = 0; }
+    public static void beginHearts() { hearts = 0; }
+    public static void foodIcon(int x, int y) {
+        if (foods < 10) { foodX[foods] = x; foodY[foods++] = y; }
+    }
+    public static void heartIcon(int x, int y) {
+        if (hearts >= heartX.length) {
+            heartX = java.util.Arrays.copyOf(heartX, hearts * 2);
+            heartY = java.util.Arrays.copyOf(heartY, hearts * 2);
+        }
+        heartX[hearts] = x;
+        heartY[hearts++] = y;
+    }
 
-    // Flat palette. Saturation reserve reads as a light film over the food it backs; the restore preview uses
-    // Club's flat accent (#7CABFF) so it is unmistakably "what you would gain", not "what you have".
-    private static final int SATURATION_ARGB = 0x8CFFFFFF;   // white, ~55% — the reserve line
-    private static final int ACCENT_RGB      = 0x7CABFF;      // Club accent, alpha added per-frame (flash)
+    private static void paint(DrawContext ctx, String[] shape, int x, int y, int min, int max, int color) {
+        if (max <= min) return;
+        for (int j = 0; j < 9; j++) {
+            int p = min;
+            while (p < max) {
+                if (shape[j].charAt(p) != '#') { p++; continue; }
+                int left = p++;
+                while (p < max && shape[j].charAt(p) == '#') p++;
+                ctx.fill(x + left, y + j, x + p, y + j + 1, color);
+            }
+        }
+    }
 
-    /**
-     * Called at the TAIL of {@code InGameHud.renderFood}. {@code y} is the top of the food row, {@code right}
-     * its right edge (the measured method arguments).
-     */
+    public static int reserveWidth(float total, int icon) {
+        float value = Math.clamp(total - icon * 2, 0, 2);
+        return value <= 0 ? 0 : Math.max(2, Math.round(9 * Math.round(value * 2) / 4f));
+    }
+    private static int pulse() {
+        return com.club.ui.motion.Curves.reducedMotion() ? 170 : 158 + (int)(49 * Math.sin(System.nanoTime() / 175_000_000.0));
+    }
     public static void onRenderFood(DrawContext ctx, PlayerEntity player, int y, int right) {
         HungerManager hunger = player.getHungerManager();
         int food = hunger.getFoodLevel();
-        float saturation = hunger.getSaturationLevel();
-
-        // 1. Saturation reserve — a thin line along the top of the food row, its width the fraction of the bar
-        //    the current saturation backs (right-aligned, the way vanilla fills the food bar).
-        if (saturation > 0f) {
-            int w = Math.round(clamp01(saturation / 20f) * ROW_W);
-            if (w > 0) ctx.fill(right - w, y - 1, right, y, SATURATION_ARGB);
-        }
-
-        // 2. Held-food restore preview — a flat accent film over the shanks a held food would fill, flashing.
+        float sat = Math.clamp(hunger.getSaturationLevel(), 0, food);
         ItemStack held = heldFood(player);
-        if (held != null && food < 20) {
-            int restored = Math.min(food + FoodHelper.nutrition(held), 20);
-            int fillFrom = right - Math.round(clamp01(restored / 20f) * ROW_W);
-            int fillTo   = right - Math.round(clamp01(food / 20f) * ROW_W);
-            if (fillTo > fillFrom) ctx.fill(fillFrom, y, fillTo, y + ICON_H, flashAccent(player));
+        int next = held == null ? food : Math.min(20, food + FoodHelper.nutrition(held));
+        float after = held == null ? sat : Math.min(next, sat + FoodHelper.saturationIncrement(held));
+        int pulse = pulse();
+        for (int i = 0; i < foods; i++) {
+            int x = foodX[i], top = foodY[i];
+            int a = Math.clamp(food - i*2, 0, 2), b = Math.clamp(next - i*2, 0, 2);
+            int current = reserveWidth(sat, i), future = reserveWidth(after, i);
+            if (a == 2 && future == 0) continue;
+            FoodGlyph.paint((dx, dy, width, color) -> ctx.fill(x + dx, top + dy, x + dx + width, top + dy + 1, color),
+                    false, a, b, current, future, pulse);
         }
     }
 
-    /**
-     * Called at the TAIL of {@code InGameHud.renderHealthBar}. {@code x} is the left edge of the heart row,
-     * {@code y} its top. Shows a ghost preview of the health natural regen would restore if a food is held —
-     * AppleSkin's condition set: not peaceful, no poison/wither/active regen, food ≥ 18.
-     */
     public static void onRenderHealth(DrawContext ctx, PlayerEntity player, int x, int y,
-                                      float maxHealth, int health) {
-        if (!shouldPreviewHealth(player)) return;
-        HungerManager hunger = player.getHungerManager();
-        float heal = FoodHelper.estimatedHealthIncrement(
-                hunger.getFoodLevel(), hunger.getSaturationLevel(), exhaustionOf(hunger), health, maxHealth);
-        if (heal <= 0f) return;
-
-        // Hearts fill left-to-right, 8px pitch, 2 HP each — the ghost region sits to the RIGHT of current
-        // health (single row; multi-row absorption stacks are left to the owner's eye). Flat accent, flashing.
-        float rowHp = Math.min(maxHealth, 20f);
-        int fromX = x + Math.round(clamp01(health / rowHp) * ROW_W);
-        int toX   = x + Math.round(clamp01(Math.min(health + heal, rowHp) / rowHp) * ROW_W);
-        if (toX > fromX) ctx.fill(fromX, y, toX, y + ICON_H, flashAccent(player));
+                                      float maxHealth, int health, int rowSpacing) {
+        ItemStack held = heldFood(player);
+        if (held == null || health >= maxHealth || !shouldPreviewHealth(player)) return;
+        HungerManager h = player.getHungerManager();
+        int next = Math.min(20, h.getFoodLevel() + FoodHelper.nutrition(held));
+        float after = Math.min(next, h.getSaturationLevel() + FoodHelper.saturationIncrement(held));
+        float restored = FoodHelper.estimatedHealthIncrement(next, after, exhaustionOf(h), player.getHealth(), maxHealth);
+        if (!(restored > 0)) return;
+        int target = (int)Math.ceil(Math.min(maxHealth, player.getHealth() + restored));
+        int ghost = (pulse() << 24) | 0xFF92A7;
+        for (int i = health/2; i < hearts && i*2 < target; i++) {
+            int index = hearts - 1 - i;
+            paint(ctx, HEART, heartX[index], heartY[index], i*2 < health ? 5 : 0, target - i*2 == 1 ? 5 : 9, ghost);
+        }
     }
 
-    // ---- helpers ---------------------------------------------------------------------------------
-
-    /** Main hand first, then off hand — the first that is food, or null. */
     private static ItemStack heldFood(PlayerEntity player) {
         ItemStack main = player.getMainHandStack();
         if (FoodHelper.isFood(main)) return main;
+        if (!main.isEmpty() && (main.getMaxUseTime(player) > 0 || main.getItem() instanceof net.minecraft.item.PotionItem
+                || main.isOf(net.minecraft.item.Items.SNOWBALL) || main.isOf(net.minecraft.item.Items.EGG)
+                || main.isOf(net.minecraft.item.Items.ENDER_PEARL) || main.isOf(net.minecraft.item.Items.ENDER_EYE)
+                || main.isOf(net.minecraft.item.Items.EXPERIENCE_BOTTLE) || main.isOf(net.minecraft.item.Items.WIND_CHARGE)
+                || main.isOf(net.minecraft.item.Items.FISHING_ROD))) return null;
         ItemStack off = player.getOffHandStack();
-        if (FoodHelper.isFood(off)) return off;
-        return null;
+        return FoodHelper.isFood(off) ? off : null;
     }
 
-    /** AppleSkin's health-preview gate: alive-in-a-mode-that-regens, no conflicting effect, fed enough. */
     private static boolean shouldPreviewHealth(PlayerEntity player) {
-        if (player.getHungerManager().getFoodLevel() < 18) return false;
+        var client = net.minecraft.client.MinecraftClient.getInstance();
+        var world = client.world;
+        if (world == null || world.getDifficulty() == net.minecraft.world.Difficulty.PEACEFUL
+                || !player.isAlive() || player.isSpectator() || player.isCreative()) return false;
         if (player.hasStatusEffect(net.minecraft.entity.effect.StatusEffects.POISON)) return false;
         if (player.hasStatusEffect(net.minecraft.entity.effect.StatusEffects.WITHER)) return false;
         if (player.hasStatusEffect(net.minecraft.entity.effect.StatusEffects.REGENERATION)) return false;
-        return true;
+        // Server rules are unavailable on a remote connection. Food values remain visible there.
+        var server = client.getServer();
+        if (server == null) return false;
+        //? if <1.21.11 {
+        return server.getGameRules().getBoolean(net.minecraft.world.GameRules.NATURAL_REGENERATION);
+        //?} else {
+        /*var dimension = server.getWorld(world.getRegistryKey());
+        return dimension != null && dimension.getGameRules().getValue(
+                net.minecraft.world.rule.GameRules.NATURAL_HEALTH_REGENERATION);*/
+        //?}
     }
 
     private static float exhaustionOf(HungerManager hunger) {
         return ((MixinHungerManagerAccessor) (Object) hunger).club$exhaustion();
     }
 
-    /** Deterministic flash from the player's tick age — no wall clock, so it never breaks a replay. */
-    private static int flashAccent(PlayerEntity player) {
-        double phase = 0.5 + 0.5 * Math.sin(player.age * 0.35);
-        int alpha = (int) ((0.35 + 0.35 * phase) * 255f + 0.5f);
-        return (alpha << 24) | ACCENT_RGB;
-    }
 
-    private static float clamp01(float v) {
-        return v < 0f ? 0f : (v > 1f ? 1f : v);
-    }
 }

@@ -133,6 +133,9 @@ public final class HudProfiler {
         public double fps() { return frameMs <= 0 ? 0 : 1000.0 / frameMs; }
     }
 
+    /** CPU time in the Club callback. Frame submission may be deferred by vanilla. */
+    public static double p99Ms() { return TOTAL.percentileMs(.99); }
+
     public static Snapshot snapshot() {
         double per = frames == 0 ? 0 : 1.0 / frames;
         return new Snapshot(frames,

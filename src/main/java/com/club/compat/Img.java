@@ -12,9 +12,7 @@ import net.minecraft.client.texture.NativeImage;
  * blue are exchanged. A compiler error is a good day; this would have been a bug report about "weird colours"
  * from a player, weeks later.</p>
  *
- * <p>So the seam speaks the order the callers already speak. {@code PixelIcons} names its locals {@code abgr}
- * and {@code PixelMath.lum} reads {@code b = (abgr >> 16), g = (abgr >> 8), r = abgr} — that contract, and the
- * tests over it, stay untouched. The 1.21.5+ branch converts; the shipping version keeps its exact behaviour.</p>
+ * <p>The 1.21.5+ branch converts so callers can copy pixels between images with the same byte order.</p>
  *
  * <p>Boundary measured, not assumed: {@code getColor} is public in the 1.21.4 mappings and private from
  * 1.21.5 — the same release that took {@code BufferRenderer} and {@code ArmorItem}.</p>

@@ -37,7 +37,8 @@ fi
 
 # The loom cache jar is mapped to NAMED (yarn) — the same names the sources use. No remapping needed;
 # earlier this script compared intermediary against named and called everything MISSING.
-MCJAR=$(find ~/.gradle/caches/fabric-loom/minecraftMaven -name "*merged*$MC*.jar" 2>/dev/null | head -1)
+YARN=$(grep '^yarn_mappings=' "versions/$MC/gradle.properties" | cut -d= -f2 | tr -d '\r')
+MCJAR=$(find ~/.gradle/caches/fabric-loom/minecraftMaven -name "minecraft-merged-$MC-net.fabricmc.yarn.*.$YARN-v2.jar" 2>/dev/null | head -1)
 [ -n "$MCJAR" ] || { echo "no Minecraft $MC jar in the loom cache"; exit 2; }
 
 echo "sources : $SRC"
@@ -55,9 +56,9 @@ has_method() {
     local cls="$1" name="$2" seen=0
     while [ -n "$cls" ] && [ "$seen" -lt 12 ]; do
         local out
-        out=$(javap -p -classpath "$MCJAR" "$cls" 2>/dev/null) || return 1
+        out=$(dump_class members "$cls" 2>/dev/null) || return 1
         [ -z "$out" ] && return 1
-        echo "$out" | grep -q "[ .]$name(" && return 0
+        grep -q "[ .]$name(" <<< "$out" && return 0
         # NOT head -1: javap's first line is 'Compiled from "Foo.java"' and the declaration with `extends`
         # is the SECOND. Reading line one found no superclass, the walk never climbed, and three inherited
         # targets were reported broken in a build that ships and works.
@@ -67,9 +68,26 @@ has_method() {
     return 1
 }
 
-FAILFILE=$(mktemp); trap 'rm -f "$FAILFILE"' EXIT   # a counter inside a pipe lives in a subshell and dies there
+FAILFILE=$(mktemp) || exit 2
 
-STRIP=$(mktemp -d); trap 'rm -rf "$STRIP"' EXIT
+STRIP=$(mktemp -d) || exit 2
+trap 'rm -f "$FAILFILE"; rm -rf "$STRIP"' EXIT
+
+# Keep one dump per class and format during this invocation. With pipefail, a
+# successful grep -q on a long stream could otherwise report the writer's SIGPIPE.
+dump_class() {
+    local kind="$1" owner="$2" file="$STRIP/$1-$2.txt"
+    local flags=()
+    case "$kind" in
+        signatures) flags=(-s) ;;
+        code) flags=(-c) ;;
+    esac
+    if [ ! -s "$file" ]; then
+        javap "${flags[@]}" -p -classpath "$MCJAR" "$owner" > "$file.part" || return 1
+        mv "$file.part" "$file" || return 1
+    fi
+    cat "$file"
+}
 
 # ONLY CHECK MIXINS THIS VERSION ACTUALLY APPLIES. The config is per-version now: 1.21.11 drops
 # MixinParticleManager (renderParticles is gone — the whole particle render was restructured) and
@@ -103,7 +121,7 @@ for F0 in "$SRC"/*.java; do
     OWNER=$(grep -oP "^import \K[a-z0-9.]+\.$OWNER_SIMPLE(?=;)" "$F" | head -1)
     [ -n "$OWNER" ] || OWNER="net.minecraft.$OWNER_SIMPLE"
 
-    if ! javap -p -classpath "$MCJAR" "$OWNER" >/dev/null 2>&1; then
+    if ! dump_class members "$OWNER" >/dev/null 2>&1; then
         echo "  CLASS GONE   $B  ->  $OWNER"; echo x >> "$FAILFILE"; continue
     fi
     # ---- method = "name(desc)ret" : when a DESCRIPTOR is given, it is part of the selector -------
@@ -114,12 +132,12 @@ for F0 in "$SRC"/*.java; do
     for MD in $(grep -oP 'method\s*=\s*"\K[a-zA-Z0-9_$]+\([^"]*\)[^"]*(?=")' "$F" | sort -u); do
         MN="${MD%%(*}"
         # Compare against javap's own descriptors for that name; if none match, the selector is dead.
-        if ! javap -s -p -classpath "$MCJAR" "$OWNER" 2>/dev/null | grep -A1 "[ .]$MN(" \
+        if ! dump_class signatures "$OWNER" 2>/dev/null | grep -A1 "[ .]$MN(" \
              | grep -oP 'descriptor: \K\S+' | grep -qFx "${MD#*(}" 2>/dev/null; then
             # Descriptor comparison is fiddly (javap prints its own form); only shout when NO overload of
             # this name carries the exact parameter list we asked for.
             WANT=$(echo "$MD" | grep -oP '\(\K[^)]*')
-            HAVE=$(javap -s -p -classpath "$MCJAR" "$OWNER" 2>/dev/null | grep -A1 "[ .]$MN(" \
+            HAVE=$(dump_class signatures "$OWNER" 2>/dev/null | grep -A1 "[ .]$MN(" \
                    | grep -oP 'descriptor: \(\K[^)]*')
             if [ -n "$HAVE" ] && ! echo "$HAVE" | grep -qFx "$WANT"; then
                 echo "  BAD OVERLOAD $B  ->  $OWNER::$MN has no overload taking ($WANT) in $MC"
@@ -140,8 +158,8 @@ for F0 in "$SRC"/*.java; do
         # ParticleManager.renderParticles into private STATIC workers and that is exactly how it bit us —
         # after this script had already said the name resolved and the call site was there. Names and call
         # sites were never the whole contract; modifiers are part of it.
-        TGT_STATIC=$(javap -p -classpath "$MCJAR" "$OWNER" 2>/dev/null | grep "[ .]$M(" | grep -c 'static')
-        TGT_ANY=$(javap -p -classpath "$MCJAR" "$OWNER" 2>/dev/null | grep -c "[ .]$M(")
+        TGT_STATIC=$(dump_class members "$OWNER" 2>/dev/null | grep "[ .]$M(" | grep -c 'static')
+        TGT_ANY=$(dump_class members "$OWNER" 2>/dev/null | grep -c "[ .]$M(")
         # Only meaningful when every overload agrees; a mixed set needs the descriptor to disambiguate and
         # this check stays quiet rather than guessing (a checker that guesses is a checker nobody believes).
         if [ "${TGT_ANY:-0}" -gt 0 ] && [ "${TGT_STATIC:-0}" = "${TGT_ANY:-0}" ]; then
@@ -160,7 +178,7 @@ for F0 in "$SRC"/*.java; do
     # regularEntityCount:I") because 1.21.2 renamed the field. javac cannot see it — nothing in Java ties
     # that string to that field — and neither could this, until now.
     for N in $(grep -oP '@(?:Accessor|Invoker)\(\s*"\K[^"]+' "$F" | sort -u); do
-        if ! javap -p -classpath "$MCJAR" "$OWNER" 2>/dev/null | grep -qP "[ .]$N\b"; then
+        if ! dump_class members "$OWNER" 2>/dev/null | grep -P "[ .]$N\b" >/dev/null; then
             echo "  NO MEMBER    $B  ->  $OWNER :: $N (field or method behind @Accessor/@Invoker)"
             echo x >> "$FAILFILE"
         fi
@@ -226,7 +244,7 @@ for F0 in "$SRC"/*.java; do
         # javap prints the type VARIABLE "S", which matches no handler and no reality. Descriptors are erased,
         # so S is already BlockEntityRenderState there — and a bare "S" would otherwise read as short. The
         # generic form produced a false alarm on a mixin that demonstrably works on 1.21.11.
-        DESCS=$(javap -s -p -classpath "$MCJAR" "$OWNER" 2>/dev/null | grep -A1 -E "[ .]$TGT\(" \
+        DESCS=$(dump_class signatures "$OWNER" 2>/dev/null | grep -A1 -E "[ .]$TGT\(" \
                 | grep -oP 'descriptor: \K\S+')
         [ -n "$DESCS" ] || continue               # target not found by name: other checks own that
         # Any OVERLOAD whose parameters equal the handler's is a match — mixin binds by descriptor, and a
@@ -272,7 +290,7 @@ for F0 in "$SRC"/*.java; do
     #
     # Matches both shapes: "@Shadow ... name;" (field) and "@Shadow ... name(...)" (method).
     for N in $(perl -0ne 'while (/\@Shadow\b[^;{]*?\s(\w+)\s*[(;]/gs) { print "$1\n" }' "$F" | sort -u); do
-        if ! javap -p -classpath "$MCJAR" "$OWNER" 2>/dev/null | grep -qP "[ .]$N\b"; then
+        if ! dump_class members "$OWNER" 2>/dev/null | grep -P "[ .]$N\b" >/dev/null; then
             echo "  NO SHADOW    $B  ->  $OWNER :: $N (@Shadow names it, $MC does not have it)"
             echo "               (mixin rejects this at STARTUP; javac never checks a shadowed member)"
             echo x >> "$FAILFILE"
@@ -293,7 +311,7 @@ for F0 in "$SRC"/*.java; do
                }' "$F" | sort -u |
     while IFS=$'\t' read -r M RET H; do
         # javap prints the declared return type in the signature line.
-        TRET=$(javap -p -classpath "$MCJAR" "$OWNER" 2>/dev/null | grep -m1 "[ .]$M(" \
+        TRET=$(dump_class members "$OWNER" 2>/dev/null | grep -m1 "[ .]$M(" \
                | sed 's/^ *//; s/^\(public\|private|protected\|static\| \)*//' | awk '{for(i=1;i<=NF;i++) if($i ~ /'"$M"'\(/) {print $(i-1); exit}}')
         # Compare only the simple name — javap prints fully-qualified types, the source may import them.
         # Strip generics from BOTH sides FIRST. javap prints the target's declared signature, so a generic
@@ -321,7 +339,7 @@ for F0 in "$SRC"/*.java; do
     for T in $(grep -oP 'L[A-Za-z0-9/$_]+;[A-Za-z0-9_$]+\([^)]*\)[A-Za-z\[][A-Za-z0-9/$_;]*' "$F" | sort -u); do
         TOWNER="${T%%;*}"; TOWNER="${TOWNER#L}"; TOWNER="${TOWNER//\//.}"
         TNAME="${T#*;}"; TNAME="${TNAME%%(*}"
-        if ! javap -p -classpath "$MCJAR" "$TOWNER" >/dev/null 2>&1; then
+        if ! dump_class members "$TOWNER" >/dev/null 2>&1; then
             echo "  TARGET CLASS GONE  $B  ->  $TOWNER"; echo x >> "$FAILFILE"; continue
         fi
         if ! has_method "$TOWNER" "$TNAME"; then
@@ -345,11 +363,11 @@ for F0 in "$SRC"/*.java; do
                    print "$m\t$t\n" if $m && $t;
                }' "$F" | sort -u |
     while IFS=$'\t' read -r M T; do
-        BODY=$(javap -c -p -classpath "$MCJAR" "$OWNER" 2>/dev/null | awk -v m="$M" '
+        BODY=$(dump_class code "$OWNER" 2>/dev/null | awk -v m="$M" '
             $0 ~ "[ .]"m"\\(" {f=1}
             f && /^  [a-zA-Z]/ && $0 !~ "[ .]"m"\\(" {f=0}
             f')
-        if [ -n "$BODY" ] && ! echo "$BODY" | grep -q "\.$T:\|//.*$T"; then
+        if [ -n "$BODY" ] && ! grep -qF -e ".$T:" -e "Method $T:" <<< "$BODY"; then
             echo "  NOT CALLED   $B  ->  $T is not invoked inside $OWNER::$M in $MC"
             echo "               (the name exists; the CALL SITE moved or went — this is the one that"
             echo "                fails at startup with 'Scanned 0 target(s)' and a green build)"

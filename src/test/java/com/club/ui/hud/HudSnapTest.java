@@ -79,4 +79,18 @@ class HudSnapTest {
         assertEquals(200, r[0]);
         assertEquals(200, r[1]);
     }
+
+    @Test void placementFindsSpaceBesideIntersectingVanillaZones() {
+        int[][] zones = {{0, 60, 110, 75}, {70, 105, 120, 45}, {188, 35, 52, 48}};
+        int[] fit = HudSnap.nearestFree(84, 106, 50, 27, 240, 150, 4, zones, zones.length);
+        assertNotNull(fit);
+        assertFalse(HudSnap.overlapsAny(fit[0], fit[1], 50, 27, zones));
+        assertTrue(fit[0] >= 4 && fit[0] + 50 <= 236 && fit[1] >= 4 && fit[1] + 27 <= 146);
+    }
+
+    @Test void placementCanDeclineWhenItCannotFit() {
+        int[][] zone = {{0, 0, 100, 100}};
+        assertNull(HudSnap.nearestFree(20, 20, 16, 16, 100, 100, 4, zone, 1));
+        assertNull(HudSnap.nearestFree(20, 20, 93, 16, 100, 100, 4, zone, 0));
+    }
 }

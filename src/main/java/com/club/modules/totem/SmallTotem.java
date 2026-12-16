@@ -26,6 +26,11 @@ package com.club.modules.totem;
 public final class SmallTotem {
     private SmallTotem() {}
 
+    public static boolean applies(net.minecraft.item.ItemStack stack) {
+        return stack != null && stack.isOf(net.minecraft.item.Items.TOTEM_OF_UNDYING)
+                && com.club.config.ClubConfig.get().smallTotem;
+    }
+
     /** Uniform shrink of the pop. 0.425 → 15% smaller than the 0.5 it first shipped at (owner), ~0.34 of
      *  vanilla on screen. */
     private static final float SCALE = 0.425f;

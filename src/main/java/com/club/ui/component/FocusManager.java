@@ -17,7 +17,7 @@ public final class FocusManager {
     /** Drop keyboard focus entirely (e.g. handing focus to a non-registered surface like the card grid). */
     public void blur() { setIndex(-1, false); }
     public void next()     { if (!focusables.isEmpty()) setIndex((index + 1 + focusables.size()) % focusables.size(), true); }
-    public void previous() { if (!focusables.isEmpty()) setIndex((index - 1 + focusables.size()) % focusables.size(), true); }
+    public void previous() { if (!focusables.isEmpty()) setIndex(index <= 0 ? focusables.size() - 1 : index - 1, true); }
 
     public boolean keyPressed(int key, int scan, int mods) {
         Component f = focused();

@@ -38,6 +38,8 @@ jobs:
       # and this job counts whatever is there, so adding a node needs no edit to this file.
       - name: build
         run: ./gradlew build
+      - name: verify release jars and translations
+        run: python3 tools/verify-jars.py
 
       # One jar per Minecraft version, and the release must carry ALL of them. The glob below points into the
       # version nodes because that is where Stonecutter puts them — the old one read build/libs at the repo
@@ -100,9 +102,11 @@ jobs:
       - name: publish release
         uses: softprops/action-gh-release@v3
         with:
-          name: Club ${{ github.ref_name }}
+          name: ClubClient ${{ github.ref_name }}
           body_path: RELEASE_BODY.md
-          files: versions/*/build/libs/club-*.jar
+          files: |
+            versions/*/build/libs/club-*.jar
+            build/club-SHA256SUMS.txt
           fail_on_unmatched_files: true
 
       # A proper Discord announcement, not the bare "github-actions[bot] New release published" one-liner.
@@ -115,7 +119,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           if [ -z "$DISCORD_WEBHOOK" ]; then echo "DISCORD_WEBHOOK not set — skipping the announcement"; exit 0; fi
-          RAW="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main"
+          RAW="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}"
           # A SHORT, punchy blurb for Discord — the full technical changelog stays on the GitHub release page,
           # linked below. Edit .github/discord-release.md per release; falls back to the changelog if it's gone.
           BLURB=".github/discord-release.md"; [ -s "$BLURB" ] || BLURB="RELEASE_BODY.md"
@@ -124,22 +128,27 @@ jobs:
             --rawfile notes "$BLURB" \
             --arg raw "$RAW" \
             --arg repo "$GITHUB_REPOSITORY" '{
-              username: "Club",
+              username: "ClubClient",
               avatar_url: "\($raw)/docs/icon.png",
               content: "@everyone",
               allowed_mentions: { parse: ["everyone"] },
               embeds: [{
                 author: { name: "Club · Fabric utility client", icon_url: "\($raw)/docs/icon.png", url: "https://modrinth.com/mod/clubclient" },
-                title: "Club \($tag) is out 🎉",
-                url: "https://modrinth.com/mod/clubclient",
+                title: "ClubClient \($tag) is out! 🎉",
+                url: "https://github.com/\($repo)/releases/tag/\($tag)",
                 description: ($notes | if (length > 4000) then (.[0:3990] + "\n…") else . end),
-                color: 8170495,
-                image: { url: "\($raw)/docs/gallery/01-hero.png" },
+                color: 16750526,
+                image: { url: "\($raw)/docs/gallery/06-Update.jpg" },
                 fields: [
-                  { name: "📥 Download", value: "[Modrinth](https://modrinth.com/mod/clubclient)", inline: true },
-                  { name: "📄 Full notes", value: "[GitHub release](https://github.com/\($repo)/releases/tag/\($tag))", inline: true }
+                  { name: "📥 Download", value: "[GitHub](https://github.com/\($repo)/releases/tag/\($tag))", inline: true },
+                  { name: "Required", value: "[Fabric API](https://modrinth.com/mod/fabric-api)", inline: true }
                 ],
-                footer: { text: "Fabric · client-side · MIT" }
+                footer: { text: "Fabric · 1.21.1 · 1.21.6 · 1.21.8 · 1.21.11" }
               }]
             }' > payload.json
-          curl -sS -X POST -H "Content-Type: application/json" -d @payload.json "$DISCORD_WEBHOOK" && echo "announced"
+          # Request the created message so a rejected webhook cannot pass as a successful announcement.
+          code=$(curl -s -o "$RUNNER_TEMP/club-announcement.json" -w '%{http_code}' \
+            -H "Content-Type: application/json" --data-binary @payload.json "$DISCORD_WEBHOOK?wait=true")
+          if [ "$code" != "200" ]; then echo "::error::Discord returned HTTP $code"; exit 1; fi
+          jq -e '(.id | length > 0) and (.embeds | length == 1)' "$RUNNER_TEMP/club-announcement.json" >/dev/null
+          jq -r '"Discord message " + .id' "$RUNNER_TEMP/club-announcement.json"

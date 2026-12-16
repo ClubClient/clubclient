@@ -25,10 +25,11 @@ public final class LegacyBackend implements UiRenderer {
         rect(x, y, w, th, c); rect(x, y + h - th, w, th, c); rect(x, y, th, h, c); rect(x + w - th, y, th, h, c);
     }
     @Override public void gradient(float x, float y, float w, float h, float r, int a, int b, Axis axis) {
-        int n = (int) (axis == Axis.VERTICAL ? h : w);
+        boolean vertical = axis != Axis.HORIZONTAL;
+        int n = (int) (vertical ? h : w);
         for (int i = 0; i < n; i++) {
             int col = Color.lerp(a, b, n <= 1 ? 0f : (float) i / (n - 1));
-            if (axis == Axis.VERTICAL) rect(x, y + i, w, 1, col); else rect(x + i, y, 1, h, col);
+            if (vertical) rect(x, y + i, w, 1, col); else rect(x + i, y, 1, h, col);
         }
     }
     @Override public void shadow(float x, float y, float w, float h, float r, float dx, float dy, float blur, int c) {
