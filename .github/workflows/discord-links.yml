@@ -1,0 +1,58 @@
+name: Correct Discord release links
+on:
+  workflow_dispatch:
+    inputs:
+      message:
+        description: ID of the existing Club release message
+        required: true
+        type: string
+      tag:
+        description: Release tag in the existing message title
+        required: true
+        type: string
+permissions: {}
+jobs:
+  edit:
+    if: github.repository == 'ClubClient/clubclient' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Edit just the release links and read back the same message
+        env:
+          HOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          MESSAGE: ${{ inputs.message }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$MESSAGE" =~ ^[0-9]{17,20}$ ]]
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          endpoint="$HOOK/messages/$MESSAGE"
+          site="https://modrinth.com/mod/clubclient"
+          notes="https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
+          curl -fs "$endpoint" -o before.json
+          jq -e --arg id "$MESSAGE" --arg tag "$TAG" '
+            .id == $id and (.embeds | length == 1) and
+            (.embeds[0].title | contains("Club") and contains($tag + " ")) and
+            (.embeds[0].fields[0].name | contains("Download"))
+          ' before.json >/dev/null
+          jq --arg site "$site" --arg notes "$notes" '
+            .embeds[0] as $e |
+            {allowed_mentions: {parse: []}, embeds: [{
+              title: $e.title, url: $site, color: $e.color, description: $e.description,
+              author: ($e.author | {name, icon_url, url}),
+              image: {url: $e.image.url}, footer: {text: $e.footer.text},
+              fields: [
+                {name: "📥 Download", value: ("[Modrinth](" + $site + ")"), inline: true},
+                {name: "📄 Full notes", value: ("[GitHub release](" + $notes + ")"), inline: true}
+              ]
+            }]}
+          ' before.json > edit.json
+          curl -fs -X PATCH -H 'Content-Type: application/json' --data-binary @edit.json "$endpoint" -o result.json
+          curl -fs "$endpoint" -o after.json
+          jq -e --slurpfile before before.json --slurpfile edit edit.json '
+            .id == $before[0].id and .channel_id == $before[0].channel_id and
+            .content == $before[0].content and .embeds[0].description == $before[0].embeds[0].description and
+            .embeds[0].image.url == $before[0].embeds[0].image.url and
+            .embeds[0].url == $edit[0].embeds[0].url and .embeds[0].fields == $edit[0].embeds[0].fields
+          ' after.json >/dev/null
+          jq -r '"Verified existing message " + .channel_id + "/" + .id, (.embeds[0].fields[] | .name + " " + .value)' after.json

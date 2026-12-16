@@ -132,13 +132,13 @@ jobs:
               embeds: [{
                 author: { name: "Club · Fabric utility client", icon_url: "\($raw)/docs/icon.png", url: "https://modrinth.com/mod/clubclient" },
                 title: "ClubClient \($tag) is out! 🎉",
-                url: "https://github.com/\($repo)/releases/tag/\($tag)",
+                url: "https://modrinth.com/mod/clubclient",
                 description: ($notes | if (length > 4000) then (.[0:3990] + "\n…") else . end),
                 color: 16750526,
                 image: { url: "\($raw)/docs/gallery/06-Update.jpg" },
                 fields: [
-                  { name: "📥 Download", value: "[GitHub](https://github.com/\($repo)/releases/tag/\($tag))", inline: true },
-                  { name: "Required", value: "[Fabric API](https://modrinth.com/mod/fabric-api)", inline: true }
+                  { name: "📥 Download", value: "[Modrinth](https://modrinth.com/mod/clubclient)", inline: true },
+                  { name: "📄 Full notes", value: "[GitHub release](https://github.com/\($repo)/releases/tag/\($tag))", inline: true }
                 ],
                 footer: { text: "Fabric · 1.21.1 · 1.21.6 · 1.21.8 · 1.21.11" }
               }]
