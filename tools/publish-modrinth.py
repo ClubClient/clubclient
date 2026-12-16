@@ -34,6 +34,9 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 def mr(route, method='GET', data=None, mime='application/json', **query):
+    # A cached pre-upload gallery can hide completed writes for several minutes.
+    if method == 'GET':
+        query['release_check'] = time.time_ns()
     url = API + route + ('?' + urlencode(query) if query else '')
     headers = dict(UA)
     if method != 'GET':
@@ -131,6 +134,10 @@ def sync_gallery(config):
     for key in config['previous_gallery']:
         if key in current and key not in wanted:
             mr(path, 'DELETE', url=current[key]['url'])
+    updated = {image_key(i): i for i in mr(PATH)['gallery']}
+    require(wanted.keys() <= updated.keys(), 'New gallery incomplete')
+    require(not (set(config['previous_gallery']) - wanted.keys()) & updated.keys(),
+            'Some previous covers are still visible')
     print('Gallery updated')
 
 
