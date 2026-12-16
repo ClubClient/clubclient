@@ -254,19 +254,14 @@ tasks.register("genDiscordEmoji") {
 	}
 }
 
-// Discord server icon + banner. Both are brand surfaces, so both are generated, not hand-drawn.
-//   icon:   build/discord/icon.png    512x512 — Discord crops it to a CIRCLE, so the mark is drawn
-//           larger than in docs/icon.png (the corners are thrown away; a mark sized for a square
-//           reads small in a circle, and the sidebar renders it at 48px).
-//   banner: build/discord/banner.png  960x540 — needs boost level 1. Set in the brand typeface
-//           (Onest, tools/fonts) so it is the same letterforms as the mod's own UI.
+// Discord uses the same circle-safe icon as the mod and the project page.
 tasks.register("genDiscordBrand") {
 	group = "club"
 	description = "Render the Discord server icon (circle-safe) and banner into build/discord/."
 	doLast {
 		System.setProperty("java.awt.headless", "true")
 
-		// --- the trefoil, in the 24-unit logo space (same geometry as genPromoIcon / E021_logo.svg) ---
+		// --- the trefoil, in the 24-unit logo space (same geometry as E021_logo.svg) ---
 		def trefoil = {
 			def area = new java.awt.geom.Area()
 			area.add(new java.awt.geom.Area(new java.awt.geom.Ellipse2D.Double(7.8d, 3.2d, 8.4d, 8.4d)))
@@ -291,40 +286,25 @@ tasks.register("genDiscordBrand") {
 			g.setRenderingHint(java.awt.RenderingHints.KEY_STROKE_CONTROL, java.awt.RenderingHints.VALUE_STROKE_PURE)
 			g.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
 		}
-		def outDir = file("build/discord"); outDir.mkdirs()
+		def outDir = rootProject.file("build/discord"); outDir.mkdirs()
 
-		// ---------------- icon: 512x512, circle-safe ----------------
-		int S = 512
-		def icon = new java.awt.image.BufferedImage(S, S, java.awt.image.BufferedImage.TYPE_INT_ARGB)
-		def g = icon.createGraphics(); hints(g)
-		// Full-bleed tile: the circle crop eats the corners anyway, so rounding them buys nothing and
-		// a rounded tile inside a circle just loses radius. Flat brand gradient, top to bottom.
-		g.setPaint(new java.awt.GradientPaint(0f, 0f, new java.awt.Color(0x16, 0x1F, 0x30),
-				0f, (float) S, new java.awt.Color(0x0A, 0x10, 0x18)))
-		g.fillRect(0, 0, S, S)
-		// 340px mark (66% of the tile) vs 300 in the square icon: sized for the circle, not the square.
-		def mark = placeMark(trefoil(), S / 2.0d, S / 2.0d + 8.0d, 340.0d)
-		def mb = mark.getBounds2D()
-		g.setPaint(new java.awt.GradientPaint((float) mb.getMinX(), (float) mb.getMinY(), new java.awt.Color(0x9C, 0xC2, 0xFF),
-				(float) mb.getMinX(), (float) mb.getMaxY(), new java.awt.Color(0x6C, 0x97, 0xEC)))
-		g.fill(mark)
-		g.dispose()
 		def iconFile = new File(outDir, "icon.png")
-		javax.imageio.ImageIO.write(icon, "png", iconFile)
+		java.nio.file.Files.copy(rootProject.file("docs/icon.png").toPath(), iconFile.toPath(),
+				java.nio.file.StandardCopyOption.REPLACE_EXISTING)
 
 		// ---------------- banner: 960x540 ----------------
 		int BW = 960, BH = 540
 		def banner = new java.awt.image.BufferedImage(BW, BH, java.awt.image.BufferedImage.TYPE_INT_RGB)
 		def b = banner.createGraphics(); hints(b)
-		b.setPaint(new java.awt.GradientPaint(0f, 0f, new java.awt.Color(0x0F, 0x16, 0x24),
-				0f, (float) BH, new java.awt.Color(0x0B, 0x11, 0x1A)))
+		b.setPaint(new java.awt.GradientPaint(0f, 0f, new java.awt.Color(0x24, 0x0F, 0x1C),
+				0f, (float) BH, new java.awt.Color(0x11, 0x07, 0x11)))
 		b.fillRect(0, 0, BW, BH)
 
 		// Discord lays the server NAME over the bottom of this image, so the lockup sits in the upper
 		// middle and the bottom third is left empty on purpose. The whole lockup is measured, then
 		// centred as one block — so the mark, the word and the tagline balance instead of drifting off
 		// the right edge, which is what happened when the wordmark was positioned from the mark.
-		def ttf = file("tools/fonts/inter_semibold.ttf")   // named inter_*, contains Onest (OFL 1.1)
+		def ttf = rootProject.file("tools/fonts/inter_semibold.ttf")   // named inter_*, contains Onest (OFL 1.1)
 		def brand = java.awt.Font.createFont(java.awt.Font.TRUETYPE_FONT, ttf)
 		def wordFont = brand.deriveFont(88f)
 		def subFont = brand.deriveFont(24f)
@@ -341,7 +321,7 @@ tasks.register("genDiscordBrand") {
 		double cy = BH * 0.40d                      // upper middle — the name plate lands below
 
 		def bmark = placeMark(trefoil(), x0 + markW / 2d, cy, markW)
-		b.setColor(new java.awt.Color(0x7C, 0xAB, 0xFF))   // FLAT accent — docs/DESIGN.md
+		b.setColor(new java.awt.Color(0xFF, 0x97, 0xB8))   // FLAT accent — docs/DESIGN.md
 		b.fill(bmark)
 
 		int tx = (int) Math.round(x0 + markW + gap)
@@ -352,7 +332,7 @@ tasks.register("genDiscordBrand") {
 
 		// The design system permits exactly one gradient — the active-tab underline. This is that shape,
 		// and it is FLAT here: an accent rule under the wordmark. No glow, no glass.
-		b.setColor(new java.awt.Color(0x7C, 0xAB, 0xFF))
+		b.setColor(new java.awt.Color(0xFF, 0x97, 0xB8))
 		b.fillRect(tx, baseline + 20, wfm.stringWidth(word), 4)
 
 		b.setFont(subFont)
@@ -366,56 +346,12 @@ tasks.register("genDiscordBrand") {
 	}
 }
 
-// Brand icon (512x512): a rounded dark tile (brand gradient) + the club-suit trefoil in accent,
-// matching the in-game logo geometry (tools/icons/src/E021_logo.svg). Run: ./gradlew genPromoIcon
-// Writes docs/icon.png (Modrinth/promo) and the mod-list icon (assets/club/icon.png).
-tasks.register("genPromoIcon") {
+// Keep the distributed icon identical to the project artwork.
+tasks.register("genPromoIcon", Copy) {
 	group = "club"
-	description = "Render the 512x512 brand icon to docs/icon.png and assets/club/icon.png."
-	doLast {
-		System.setProperty("java.awt.headless", "true")
-		int S = 512
-		def img = new java.awt.image.BufferedImage(S, S, java.awt.image.BufferedImage.TYPE_INT_ARGB)
-		def g = img.createGraphics()
-		g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
-		g.setRenderingHint(java.awt.RenderingHints.KEY_RENDERING, java.awt.RenderingHints.VALUE_RENDER_QUALITY)
-		g.setRenderingHint(java.awt.RenderingHints.KEY_STROKE_CONTROL, java.awt.RenderingHints.VALUE_STROKE_PURE)
-		// rounded tile clip → transparent corners
-		double rad = 112d
-		def tile = new java.awt.geom.RoundRectangle2D.Double(0d, 0d, (double) S, (double) S, rad * 2, rad * 2)
-		g.setClip(tile)
-		// brand vertical gradient background (neutral-dark, no glow)
-		g.setPaint(new java.awt.GradientPaint(0f, 0f, new java.awt.Color(0x16, 0x1F, 0x30),
-				0f, (float) S, new java.awt.Color(0x0A, 0x10, 0x18)))
-		g.fillRect(0, 0, S, S)
-		// whisper of inner light on the top edge (recessed polish, not glow)
-		g.setColor(new java.awt.Color(255, 255, 255, 16))
-		g.fill(new java.awt.geom.RoundRectangle2D.Double(0d, 0d, (double) S, 5d, rad, rad))
-		// trefoil (union of 3 circles + stem) built in the 24-unit logo space, then fitted
-		def area = new java.awt.geom.Area()
-		area.add(new java.awt.geom.Area(new java.awt.geom.Ellipse2D.Double(7.8d, 3.2d, 8.4d, 8.4d)))    // top   (12, 7.4)
-		area.add(new java.awt.geom.Area(new java.awt.geom.Ellipse2D.Double(2.9d, 9.7d, 8.4d, 8.4d)))    // left  (7.1, 13.9)
-		area.add(new java.awt.geom.Area(new java.awt.geom.Ellipse2D.Double(12.7d, 9.7d, 8.4d, 8.4d)))   // right (16.9, 13.9)
-		area.add(new java.awt.geom.Area(new java.awt.geom.RoundRectangle2D.Double(10.8d, 13.5d, 2.4d, 7.0d, 2.4d, 2.4d)))
-		double target = 300.0                 // mark width in px
-		double scale = target / 18.2          // logo bbox width ≈ 18.2 (x 2.9..21.1)
-		def at = new java.awt.geom.AffineTransform()
-		at.translate(S / 2.0, S / 2.0 + 6.0)  // nudge down: the top lobe is smaller than the base pair
-		at.scale(scale, scale)
-		at.translate(-12.0, -11.85)           // logo bbox centre
-		def mark = area.createTransformedArea(at)
-		// subtle accent gradient on the mark (promo asset — richer than the flat in-game chrome)
-		def b = mark.getBounds2D()
-		g.setPaint(new java.awt.GradientPaint((float) b.getMinX(), (float) b.getMinY(), new java.awt.Color(0x9C, 0xC2, 0xFF),
-				(float) b.getMinX(), (float) b.getMaxY(), new java.awt.Color(0x6C, 0x97, 0xEC)))
-		g.fill(mark)
-		g.dispose()
-		def promo = file("docs/icon.png"); promo.parentFile.mkdirs()
-		javax.imageio.ImageIO.write(img, "png", promo)
-		def modIcon = file("src/main/resources/assets/club/icon.png")
-		javax.imageio.ImageIO.write(img, "png", modIcon)
-		logger.lifecycle("wrote ${promo} and ${modIcon}")
-	}
+	description = "Sync the ClubClient icon to the mod list."
+	from rootProject.file("docs/icon.png")
+	into rootProject.file("src/main/resources/assets/club")
 }
 
 // Offline MSDF atlas generation. Downloads a pinned msdf-atlas-gen and renders the three font
