@@ -1,0 +1,28 @@
+name: Publish to Modrinth
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing ClubClient release tag
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: clubclient-modrinth
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'ClubClient/clubclient' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify the release and publish matching Fabric builds and gallery
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: python3 -I tools/publish-modrinth.py "$RELEASE_TAG"

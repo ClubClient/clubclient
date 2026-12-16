@@ -4,4 +4,4 @@
 2. Launch the packaged JAR for each version with the [release probe](VERIFY.md#testing-the-built-jar-and-local-multiplayer). Compare the reported hash with the release manifest.
 3. Check [the changelog](CHANGELOG.md), [listing](MODRINTH.md) and [.github/discord-release.md](../.github/discord-release.md). Confirm the four filenames, metadata, licences and hashes.
 4. Tagging a version can publish a GitHub release and trigger an announcement. Keep that action separate from local verification.
-5. Modrinth uploads are manual. Verify each supported version and its Fabric API dependency before linking players to the files.
+5. Modrinth publishing is a separate manual action. Review the project copy in `docs/MODRINTH.md` and the gallery filenames and game versions in `docs/modrinth-release.json`. Back up any previous images listed there. Use **Publish to Modrinth** on main with the existing GitHub release tag. The action verifies the release files, skips identical versions, and replaces only the previous gallery entries listed in the manifest after the new covers are verified. Check the public files and Fabric API dependencies.

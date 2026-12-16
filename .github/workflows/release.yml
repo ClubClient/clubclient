@@ -1,8 +1,5 @@
-# Tag -> build -> GitHub Release with the jar attached.
-#
-# Modrinth is deliberately NOT automated. The owner holds releases back on purpose (v0.1.3 sat built and
-# unpublished for weeks), and a workflow that publishes to Modrinth the moment a tag lands takes that
-# decision away from him. Upload the jar this workflow builds, by hand, when the page is ready.
+# A tag publishes a GitHub release and announces it on Discord.
+# Modrinth uses its own manual workflow after the GitHub files have been verified.
 
 name: release
 
