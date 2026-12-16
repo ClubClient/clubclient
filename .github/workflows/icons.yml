@@ -1,0 +1,75 @@
+name: Update Club project icons
+on:
+  workflow_dispatch:
+    inputs:
+      message:
+        description: Optional existing release message to refresh
+        type: string
+        required: false
+permissions:
+  contents: read
+
+jobs:
+  icons:
+    if: github.ref == 'refs/heads/main' && github.repository == 'ClubClient/clubclient'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v6
+        id: checkout
+        with:
+          persist-credentials: false
+      - name: Validate the shared avatar
+        id: validate
+        run: |
+          cmp docs/icon.png src/main/resources/assets/club/icon.png
+          test "$(stat -c '%s' docs/icon.png)" -le 262144
+      - name: Set the Modrinth project icon
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$MODRINTH_TOKEN"
+          api='https://api.modrinth.com/v2/project/MqdRRPHj'
+          ua="ClubClient/clubclient (https://github.com/$GITHUB_REPOSITORY)"
+          curl -fs -A "$ua" -X PATCH -H "Authorization: $MODRINTH_TOKEN" -H 'Content-Type: image/png' \
+            --data-binary @docs/icon.png "$api/icon?ext=png" -o /dev/null
+          sha=$(sha1sum docs/icon.png | cut -d' ' -f1)
+          curl -fs -A "$ua" "$api?check_icon=$GITHUB_RUN_ID" | jq -er --arg sha "$sha" '.icon_url | select(contains($sha))'
+      - name: Update the announcement webhook and existing embed
+        if: ${{ !cancelled() && steps.validate.outcome == 'success' }}
+        env:
+          HOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          MESSAGE: ${{ inputs.message }}
+        run: |
+          set -euo pipefail
+          test -n "$HOOK"
+          icon="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/docs/icon.png"
+          curl -fs "$HOOK" -o "$RUNNER_TEMP/club-hook.json"
+          jq -e '.guild_id == "1526569728850661466" and .channel_id == "1526592863234687076"' "$RUNNER_TEMP/club-hook.json" >/dev/null
+          base64 -w0 docs/icon.png | jq -Rs '{avatar: ("data:image/png;base64," + .)}' > icon.json
+          curl -fs -X PATCH -H 'Content-Type: application/json' --data-binary @icon.json "$HOOK" -o "$RUNNER_TEMP/club-patch.json"
+          curl -fs "$HOOK" -o "$RUNNER_TEMP/club-after.json"
+          jq -e --slurpfile result "$RUNNER_TEMP/club-patch.json" '.avatar != null and .avatar == $result[0].avatar' "$RUNNER_TEMP/club-after.json" >/dev/null
+          echo "Verified Discord webhook avatar"
+          if [ -z "$MESSAGE" ]; then exit 0; fi
+          [[ "$MESSAGE" =~ ^[0-9]{17,20}$ ]]
+          endpoint="$HOOK/messages/$MESSAGE"
+          curl -fs "$endpoint" -o before.json
+          jq -e --arg id "$MESSAGE" '.id == $id and (.embeds | length == 1) and (.embeds[0].title | contains("Club"))' before.json >/dev/null
+          jq --arg icon "$icon" '
+            .embeds[0] as $e |
+            {allowed_mentions: {parse: []}, embeds: [{
+              title: $e.title, url: $e.url, color: $e.color, description: $e.description,
+              author: {name: $e.author.name, url: $e.author.url, icon_url: $icon},
+              image: {url: $e.image.url}, footer: {text: $e.footer.text}, fields: $e.fields
+            }]}
+          ' before.json > edit.json
+          curl -fs -X PATCH -H 'Content-Type: application/json' --data-binary @edit.json "$endpoint" -o /dev/null
+          curl -fs "$endpoint" -o after.json
+          jq -e --arg icon "$icon" --slurpfile before before.json '
+            .id == $before[0].id and .content == $before[0].content and
+            .embeds[0].author.icon_url == $icon and .embeds[0].fields == $before[0].embeds[0].fields and
+            .embeds[0].image.url == $before[0].embeds[0].image.url
+          ' after.json >/dev/null
+          echo "Verified existing message icon and links"

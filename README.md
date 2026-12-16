@@ -1,5 +1,7 @@
 ![ClubClient 0.1.7](docs/gallery/01-ClubClient.jpg)
 
+<img src="docs/icon.png" width="86" align="right" alt="ClubClient icon">
+
 # ClubClient
 
 A client-side Fabric mod for Minecraft Java **1.21.1**, **1.21.6**, **1.21.8** and **1.21.11**. Set up your HUD, pick a first-person swing and copy the parts of your profile you want to keep across instances.
