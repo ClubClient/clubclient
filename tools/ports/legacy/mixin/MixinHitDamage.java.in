@@ -1,0 +1,18 @@
+package com.club.mixin;
+import net.minecraft.client.network.ClientPlayerInteractionManager;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.player.PlayerEntity;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.*;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+/** 1.16 sends an anonymous hurt status. Match it to a recent local attack on that same entity. */
+@Mixin(ClientPlayerInteractionManager.class)
+abstract class MixinHitDamage {
+    @Inject(method="attackEntity",at=@At("HEAD"))
+    private void club$attempt(PlayerEntity player,Entity target,CallbackInfo ci){
+        if(!player.isSpectator() && target instanceof PlayerEntity other && other.isAlive()
+                && com.club.config.ClubConfig.get().hitOutline)
+            com.club.modules.hitoutline.HitOutline.attempt(other);
+    }
+}

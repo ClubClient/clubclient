@@ -1,0 +1,46 @@
+package com.club.modules.hitoutline;
+import net.minecraft.client.gl.Framebuffer;
+import static org.lwjgl.opengl.GL33C.*;
+
+/** Render a fullscreen mask into Minecraft's outline framebuffer. */
+final class ExteriorStroke {
+    private static int program,vao;
+    static void register() {}
+    private static int compile(int kind,String source) {
+        int shader=glCreateShader(kind);glShaderSource(shader,source);glCompileShader(shader);
+        if(glGetShaderi(shader,GL_COMPILE_STATUS)==0)throw new IllegalStateException(glGetShaderInfoLog(shader));
+        return shader;
+    }
+    private static int shader(String extension,int kind) {
+        try(var stream=ExteriorStroke.class.getResourceAsStream("/assets/club/shaders/core/hit_exterior."+extension)){
+            return compile(kind,new String(stream.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8));
+        }catch(java.io.IOException ex){throw new IllegalStateException(ex);}
+    }
+    static void draw(Framebuffer outline,Framebuffer mask){
+        if(program==0) {
+            int v=shader("vsh",GL_VERTEX_SHADER),f=shader("fsh",GL_FRAGMENT_SHADER);
+            int next=glCreateProgram();glAttachShader(next,v);glAttachShader(next,f);glLinkProgram(next);
+            glDeleteShader(v);glDeleteShader(f);
+            if(glGetProgrami(next,GL_LINK_STATUS)==0)throw new IllegalStateException(glGetProgramInfoLog(next));
+            program=next;vao=glGenVertexArrays();
+        }
+        int prev=glGetInteger(GL_CURRENT_PROGRAM),array=glGetInteger(GL_VERTEX_ARRAY_BINDING),unit=glGetInteger(GL_ACTIVE_TEXTURE);
+        glActiveTexture(GL_TEXTURE0);
+        int tex=glGetInteger(GL_TEXTURE_BINDING_2D);
+        boolean depth=glIsEnabled(GL_DEPTH_TEST),blend=glIsEnabled(GL_BLEND);
+        try{
+            outline.beginWrite(false);
+            glDisable(GL_DEPTH_TEST);glDisable(GL_BLEND);
+            glUseProgram(program);glBindVertexArray(vao);
+            glBindTexture(GL_TEXTURE_2D,mask.getColorAttachment());
+            glUniform1i(glGetUniformLocation(program,"Sampler0"),0);
+            glDrawArrays(GL_TRIANGLES,0,3);
+        }finally{
+            glBindVertexArray(array);glUseProgram(prev);
+            glBindTexture(GL_TEXTURE_2D,tex);glActiveTexture(unit);
+            if(depth)glEnable(GL_DEPTH_TEST);
+            if(blend)glEnable(GL_BLEND);
+            net.minecraft.client.MinecraftClient.getInstance().getFramebuffer().beginWrite(false);
+        }
+    }
+}

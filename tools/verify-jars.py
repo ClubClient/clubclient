@@ -33,10 +33,10 @@ def verify_ui(archive, mc):
         required = "0123456789:%FPS" + "Ёё" + "".join(map(chr, range(0x410, 0x450)))
         require(set(map(ord, required)) <= glyphs, f"Missing {face} HUD or Cyrillic glyphs")
 
-    shaders = assets + "shaders/"
+    shaders = assets + ("immediate/" if mc in {"1.16.5","1.20.1","1.21.4","1.21.5"} else "shaders/")
     core = shaders + "core/"
     require(b"Sampler0" in archive.read(shaders + "include/club_glass.glsl"), "Missing glass sampler")
-    legacy = mc == "1.21.1"
+    legacy = mc in {"1.16.5","1.20.1","1.21","1.21.1","1.21.4","1.21.5"}
     if legacy:
         program = json.loads(archive.read(core + "ui_glass.json"))
         require({"name": "Sampler0"} in program["samplers"], "Glass program lacks Sampler0")
@@ -56,7 +56,7 @@ def verify(node, version):
     config = properties(node / "gradle.properties")
     mc = config["minecraft_version"]
     require(mc == node.name, f"Unexpected Minecraft version under {node}")
-    expected = f"{version}+mc{mc}"
+    expected = f"{version}+mc{mc}"+(".r2" if mc=="1.21.1" else "")
     folder = node / "build/libs"
     jar = folder / f"club-{expected}.jar"
     require(list(folder.glob("club-*.jar")) == [jar], f"Expected exactly {jar}")
@@ -83,8 +83,8 @@ def verify(node, version):
             require(len(archive.read(name)) > 500, f"Missing or incomplete {name} in {jar}")
         meta = json.loads(archive.read("fabric.mod.json"))
         require(meta["id"] == "club" and meta["version"] == expected, f"Incorrect version in {jar}")
-        require(meta["environment"] == "client" and "fabric-api" in meta["depends"], f"Incorrect dependencies in {jar}")
-        require(meta["depends"]["minecraft"] == config["minecraft_range"], f"Incorrect Minecraft range in {jar}")
+        require(meta["environment"] == "client" and ("fabric" if mc=="1.16.5" else "fabric-api") in meta["depends"], f"Incorrect dependencies in {jar}")
+        require(meta["depends"]["java"] == ">=21" and meta["depends"]["minecraft"] == config["minecraft_range"] and config["minecraft_range"] == (">=1.21.1 <1.21.2" if mc=="1.21.1" else "="+mc), f"Incorrect Minecraft range in {jar}")
         require(meta["icon"] in entries and "club.mixins.json" in meta["mixins"], f"Missing resources in {jar}")
         mixins = json.loads(archive.read("club.mixins.json"))
         classes = [mixins["package"] + "." + cls for cls in mixins["client"]]
@@ -102,7 +102,7 @@ def verify(node, version):
 
 def main():
     version = properties(ROOT / "gradle.properties")["mod_version"]
-    nodes = sorted(path.parent for path in (ROOT / "versions").glob("*/gradle.properties"))
+    nodes = [ROOT / "versions" / v for v in ("1.16.5","1.20.1","1.21","1.21.1","1.21.4","1.21.5")]
     require(nodes, "No Minecraft versions found")
     manifest = "\n".join(verify(node, version) for node in nodes) + "\n"
     target = ROOT / "build" / "club-SHA256SUMS.txt"

@@ -113,6 +113,7 @@ final class MenuDetails {
             case "Zoom" -> 138;
             case "Hitboxes" -> palette<0?137:181;
             case "Screen Stretch" -> 112;
+            case "FPS" -> 34+(int)ROW+23+22+22+6;
             case "Appearance" -> 29 + 2 + 4*(int)ROW + 21 + 3 + 5;
             default -> 121;
         };
@@ -314,7 +315,7 @@ final class MenuDetails {
         addSetting(rows,settings.get(3));
     }
 
-    void buildCompact(MenuList list,Runnable close) {
+    void buildCompact(MenuList list,Runnable close,Module background) {
         Rows rows=new Rows(list);
         scene=null;
         switch(module.name()){
@@ -357,6 +358,16 @@ final class MenuDetails {
                 rows.effect("view/blur",tr("Размытие фона","Background blur"),c::blurMenu,()->c.menuBlur=!c.menuBlur);
                 rows.label(c.menuLite?tr("Ваш выбор сохранён","Previous choices preserved")
                         :tr("Быстрый доступ · ПКМ по лого","Shortcut · Right-click the logo"),MUTED);
+            }
+            case "FPS" -> {
+                rows.button("fps/position",rows.next(22),tr("Положение и размер","Position & size"),
+                        ((ActionSetting)module.settings().getLast()).action());
+                rows.toggle("fps/limit",tr("Ограничивать в фоне","Limit in background"),background::enabled,
+                        () -> { background.setEnabled(!background.enabled()); ClubConfig.save(); });
+                numeric(rows,rows.next(23),tr("Лимит в фоне","Background limit"),
+                        (SliderSetting)background.settings().getFirst()," FPS");
+                rows.button("fps/reset",rows.next(22),tr("Вернуть 15 FPS","Restore 15 FPS"),
+                        () -> { background.reset().run(); ClubConfig.save(); });
             }
             case "Background FPS" -> {
                 rows.toggle("details/enabled","Enabled",module::enabled,()->module.setEnabled(!module.enabled()));

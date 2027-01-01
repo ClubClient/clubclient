@@ -1,0 +1,6 @@
+package com.club.mixin;
+@org.spongepowered.asm.mixin.Mixin(net.minecraft.client.MinecraftClient.class)
+public interface FpsAccess {
+    @org.spongepowered.asm.mixin.gen.Accessor("currentFps")
+    static int club$fps(){throw new AssertionError();}
+}

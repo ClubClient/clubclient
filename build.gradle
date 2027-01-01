@@ -3,6 +3,45 @@ plugins {
 	id 'maven-publish'
 }
 
+// Gradle's line-based filter uses the host line separator. Reproduce the
+// byte layout of the tested client resources on Unix release runners.
+processResources {
+    def game = project.minecraft_version
+    inputs.property "portLineEndings", 1
+    doLast {
+        def fixed = ["fabric.mod.json"]
+        if (game in ["1.16.5","1.20.1","1.21.4","1.21.5"])
+            fixed.add("assets/club/shaders/core/hit_exterior.json")
+        fixed.each { path ->
+            def resource = new File(destinationDir, path)
+            def value = resource.getText("UTF-8").replace("\r\n","\n")
+            if (game != "1.21.1") value = value.replace("\n","\r\n")
+            resource.setText(value,"UTF-8")
+        }
+    }
+}
+
+if (project.minecraft_version in ['1.20.1','1.21.4','1.21.5','1.16.5']) {
+    processResources {
+        // Keep the immediate renderer's GLSL private. The vanilla shader loader
+        // eagerly parses programs even when they target a different pipeline.
+        exclude "assets/club/shaders/core/club_*"
+        eachFile { f ->
+            if (f.path.startsWith("assets/club/shaders/") && !f.name.startsWith("hit_exterior"))
+                f.path = f.path.replace("assets/club/shaders/", "assets/club/immediate/")
+        }
+        filesMatching("assets/club/shaders/core/hit_exterior.json") {
+            filter { line -> project.minecraft_version=="1.20.1" ? line : line.replace("club:hit_exterior","club:core/hit_exterior") }
+        }
+    }
+}
+
+if (project.minecraft_version == "1.16.5") {
+    dependencies {
+        include(implementation("org.joml:joml:1.10.8"))
+    }
+}
+
 // "0.1.4+mc1.21.8" — the mod version, then the Minecraft it was built against, in semver's build-metadata
 // slot (the part after '+', which comparators ignore, so 0.1.4 is still 0.1.4 to Fabric).
 //
@@ -13,6 +52,7 @@ plugins {
 // Minecraft version is part of this artifact's identity; it belongs in the name, and in what the mod reports
 // about itself.
 version = "${project.mod_version}+mc${project.minecraft_version}"
+if (project.minecraft_version == "1.21.1") version += ".r2"
 group = project.maven_group
 
 base {
@@ -118,7 +158,13 @@ processResources {
 	// claims ">=1.21.1 <1.21.2" is a jar Fabric refuses to load, and it refuses at the player's launcher
 	// with a message about OUR mod. Hardcoding it here is how that ships.
 	inputs.property "minecraft_range", project.minecraft_range
-	filteringCharset "UTF-8"
+	if (project.minecraft_version=="1.21.1") inputs.property "revision", "r2"
+	if (project.minecraft_version=="1.21.1") {
+        filesMatching("fabric.mod.json") {
+            filter { line -> line.replace('"fabricloader": ">=0.15.0",','"fabricloader": ">=0.16.10", "java": ">=21",') }
+        }
+    }
+    filteringCharset "UTF-8"
 	filesMatching("fabric.mod.json") {
 		expand "version": project.version, "minecraft_range": project.minecraft_range
 	}
@@ -127,6 +173,7 @@ processResources {
 tasks.withType(JavaCompile).configureEach {
 	it.options.encoding = "UTF-8"
 	it.options.release = 21
+	it.options.compilerArgs.addAll(["-Xmaxerrs", "500"])
 }
 
 java {
@@ -433,4 +480,47 @@ tasks.register("genMsdfAtlas") {
 			if (exitCode != 0) throw new GradleException("msdf-atlas-gen failed for weight '${w}' (exit ${exitCode})")
 		}
 	}
+}
+
+if (project.minecraft_version in ['1.20.1','1.21','1.21.4','1.21.5','1.16.5']) {
+    def target = project.minecraft_version
+    processResources {
+        inputs.property "portMetadata", "java21-fabric-"+target
+        filesMatching("fabric.mod.json") {
+            filter { line ->
+                line = line.replace('"fabricloader": ">=0.15.0",','"fabricloader": ">=0.16.10", "java": ">=21",')
+                target == '1.16.5' ? line.replace('"fabric-api": "*"','"fabric": ">=0.42.0"') : line
+            }
+        }
+    }
+    def scripts = rootProject.file("tools/ports")
+    def baseJava = rootProject.file("src/main/java")
+    def sourceDir = target in ['1.21.4','1.21.5'] ? project.file("build/generated/stonecutter/main/java") : baseJava
+    def prepared = project.file("build/generated/club-port")
+    def port = tasks.register("prepareClubPort", Exec) {
+        dependsOn "stonecutterGenerate"
+        inputs.files scripts, sourceDir, baseJava
+        inputs.property "target", target
+        outputs.dir prepared
+        commandLine System.getProperty("os.name").startsWith("Windows") ? "python" : "python3",
+            "-B", new File(scripts,"prepare.py"), target, sourceDir, prepared
+    }
+    def testDir = project.file("build/generated/stonecutter/test/java")
+    def testSrc = project.file("build/generated/club-port-tests")
+    def portTests = tasks.register("prepareClubTests", Exec) {
+        dependsOn "stonecutterGenerateTest"
+        inputs.files scripts, testDir
+        inputs.property "target", target
+        outputs.dir testSrc
+        commandLine System.getProperty("os.name").startsWith("Windows") ? "python" : "python3",
+            "-B", new File(scripts,"prepare.py"), target, testDir, testSrc, "test"
+    }
+    tasks.named("compileTestJava", JavaCompile) {
+        dependsOn portTests
+        setSource(fileTree(testSrc))
+    }
+    tasks.named("compileJava", JavaCompile) {
+        dependsOn port
+        setSource(fileTree(prepared))
+    }
 }

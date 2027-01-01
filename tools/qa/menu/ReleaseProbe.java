@@ -10,7 +10,7 @@ import net.fabricmc.loader.api.FabricLoader;
 public final class ReleaseProbe implements ClientModInitializer {
     private int ticks, loaded;
     private Object menu;
-    private boolean done;
+    private boolean done,requestedWorld;
     private Path jar;
 
     @Override public void onInitializeClient() {
@@ -65,7 +65,15 @@ public final class ReleaseProbe implements ClientModInitializer {
     }
     private void shot(String label)throws Exception{
         Object fb=client.getClass().getMethod("method_1522").invoke(client);
-        call(Class.forName("net.minecraft.class_318"),"method_22690",new java.io.File("."),label+".png",fb,1,
+        if("1.21.11".equals(System.getProperty("qa.game")))
+            call(Class.forName("net.minecraft.class_318"),"method_22690",new java.io.File("."),label+".png",fb,1,
+             (java.util.function.Consumer<Object>)(t)->{});
+        else if("1.16.5".equals(System.getProperty("qa.game"))){
+            var window=call(client,"method_22683");
+            call(Class.forName("net.minecraft.class_318"),"method_22690",new java.io.File("."),label+".png",
+                 call(window,"method_4489"),call(window,"method_4506"),fb,(java.util.function.Consumer<Object>)(t)->{});
+        }
+        else call(Class.forName("net.minecraft.class_318"),"method_22690",new java.io.File("."),label+".png",fb,
              (java.util.function.Consumer<Object>)(t)->{});
         report("screen "+label);
     }
@@ -90,6 +98,12 @@ public final class ReleaseProbe implements ClientModInitializer {
         if(done)return;
         this.client=client;
         Class<?> mc=client.getClass();
+        if(!requestedWorld && "1.16.5".equals(System.getProperty("qa.game")) && screen()!=null
+            && mc.getMethod("method_18506").invoke(client)==null && ticks>6){
+            requestedWorld=true;
+            call(client,"method_29606","ClubSmoke");
+            return;
+        }
         if(++ticks>4500)throw new IllegalStateException("world timeout");
         if(mc.getField("field_1724").get(client)==null||mc.getField("field_1687").get(client)==null
           ||mc.getMethod("method_18506").invoke(client)!=null)return;
@@ -237,6 +251,18 @@ public final class ReleaseProbe implements ClientModInitializer {
     }
 
     private int errors,widthRetries;
+    private long panelOpenedAt;
+    private double headerReference=Double.NaN;
+    private long headerSample;
+    private void checkHeader() throws Exception {
+        var art=Class.forName("com.club.ui.menu.MenuCards");
+        if(Double.isNaN(headerReference)){
+            headerSample=System.nanoTime();
+            headerReference=((Number)call(art,"headerSeconds",headerSample)).doubleValue();
+        }
+        double elapsed=((Number)call(art,"headerSeconds",headerSample+7200000000L)).doubleValue();
+        require(Math.abs(elapsed-headerReference-7.2)<1e-7,"header animation reset");
+    }
     private void exercise() throws Exception {
         var config=Class.forName("com.club.config.ClubConfig");
         var cfg=call(config,"get");
@@ -252,7 +278,7 @@ public final class ReleaseProbe implements ClientModInitializer {
             makeMenu();click("name/Zoom");window("Zoom");
             report("saved settings reloaded, constellation=true zoom=3.5");finish();return;
         }
-        int count=mode.equals("legacy")?26:25;
+        int count=mode.equals("legacy")||java.util.Set.of("1.16.5","1.20.1","1.21","1.21.1").contains(System.getProperty("qa.game",""))?26:25;
         int offset=loaded-45-(mode.equals("release")?16*(pages.length+1):0),index=offset/3,r=index/count,i=index%count;
         if(importScreen!=null){
             if((boolean)field(importScreen,"writing") && ++waited<200){loaded--;return;}
@@ -271,12 +297,14 @@ public final class ReleaseProbe implements ClientModInitializer {
             }
             Files.writeString(Path.of("before.txt"),(String)call(config,"exportSettings"));
             require(errors==0,"errors="+errors);
+            report("PASS-UI header time across module clicks, HUD returns and repeated screens");
             finish();return;
         }
         String id=keys[i];
         try{
             if(offset%3==0){
                 mod=null;makeMenu();call(menu,"layout");
+                checkHeader();
                 if(i==0){
                     boolean expected=r%2==1;
                     if((boolean)field(cfg,"constellation")!=expected)click("theme");
@@ -288,15 +316,19 @@ public final class ReleaseProbe implements ClientModInitializer {
                 var frame=field(menu,"frame");
                 require(dim(frame,"x")>=-1&&dim(frame,"y")>=-1,"frame "+frame);
                 for(Object m:(java.util.List<?>)field(menu,"visibleModules"))if(id.equals(call(m,"name")))mod=m;
-                simple=java.util.Set.of(3,4,5,6,9,10,13,14,15,16,18,19,21,22,23).contains(i);
+                if(i==25)mod=field(menu,"capModule");
+                simple=!(i==6 && count==26)&&java.util.Set.of(3,4,5,6,9,10,13,14,15,16,18,19,21,22,23).contains(i);
                 if(i<24)require(mod!=null,"row not visible "+id);
                 if(i==0)dependency(cfg);
-                if(mod!=null&&yes(mod,"hasToggle")){
+                if(i!=25&&mod!=null&&yes(mod,"hasToggle")){
                     before=yes(mod,"enabled");
                     click("toggle/"+id);require(yes(mod,"enabled")!=before,"switch");
                     click("toggle/"+id);require(yes(mod,"enabled")==before,"switch restore");
                 }
-                click(i==25?"cap":"name/"+id);
+                require(call(menu,"controlPoint","cap")==null,"orphan FPS header control");
+                click(i==25?"name/FPS":"name/"+id);
+                panelOpenedAt=System.nanoTime();
+                checkHeader();
                 if(simple)require(yes(mod,"enabled")!=before,"direct row");
                 else if(i!=11&&i!=24)window(id);
                 return;
@@ -309,6 +341,8 @@ public final class ReleaseProbe implements ClientModInitializer {
                 }
                 report("PASS "+(r+1)+" "+id);return;
             }
+            if((i==12||i==25)&&System.nanoTime()-panelOpenedAt<210_000_000L){loaded--;return;}
+            checkHeader();
             var d=field(menu,"details");
             if(simple){click("name/"+id);require(yes(mod,"enabled")==before,"row restore");}
             switch(i){
@@ -337,7 +371,8 @@ public final class ReleaseProbe implements ClientModInitializer {
                     number("Strength",r%2==0?"5,5":"4");require(Math.abs(n(field(cfg,"zoom"),"factor")-(r%2==0?5.5:4))<.001,"strength");
                     click("setting/Smoothness");click("details/reset");
                 }
-                case 6,9,10,19->{click("quick/"+id);}
+                case 6->{click(count==26?"fps/position":"quick/FPS");}
+                case 9,10,19->{click("quick/"+id);}
                 case 7,8->{
                     int val=r%2;
                     if(i==7){click("setting/Value");click("setting/Value/"+val);require((boolean)field(field(cfg,"hud"),"armorPercent")== (val==0),"armor value");}
@@ -348,7 +383,7 @@ public final class ReleaseProbe implements ClientModInitializer {
                 case 11->call(screen(),"selectForHarness","FPS");
                 case 12->{
                     click("setting/Preset/"+r%6);
-                    require(field(field(cfg,"screenStretch"),"preset").equals(new String[]{"R4_3","R16_9","R16_10","R21_9","R32_9","AUTO"}[r%6]),"preset");
+                    require(field(field(cfg,"screenStretch"),"preset").equals(new String[]{"R4_3","R16_9","R16_10","R21_9","R32_9","AUTO"}[r%6]),"preset wanted="+r%6+" actual="+field(field(cfg,"screenStretch"),"preset")+" point="+java.util.Arrays.toString(point("setting/Preset/"+r%6)));
                 }
                 case 13,18->{click("quick/"+id);require(yes(d,"capturing"),"bind");key(256);require(!yes(d,"capturing"),"cancel");}
                 case 17->{
@@ -388,8 +423,16 @@ public final class ReleaseProbe implements ClientModInitializer {
                     call(transfer,"confirmImport");importScreen=transfer;
                 }
                 case 25->{
-                    click("details/enabled");click("details/enabled");number("Cap","35");
-                    require(n(field(cfg,"perf"),"backgroundFps")==35,"cap");click("details/reset");require(n(field(cfg,"perf"),"backgroundFps")==15,"cap reset");
+                    var hud=field(cfg,"hud");
+                    Object counter=field(hud,"info");
+                    boolean cap=yes(mod,"enabled");
+                    click("fps/limit");
+                    require(yes(mod,"enabled")!=cap && field(hud,"info").equals(counter),"independent background limit");
+                    click("fps/limit");
+                    require(yes(mod,"enabled")==cap && field(hud,"info").equals(counter),"restore limit, preserve HUD");
+                    number("Cap","35");
+                    if(r==0)shot("FPS-settings");
+                    require(n(field(cfg,"perf"),"backgroundFps")==35,"cap");click("fps/reset");require(n(field(cfg,"perf"),"backgroundFps")==15,"cap reset");
                 }
             }
             }

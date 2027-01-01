@@ -1,0 +1,197 @@
+package com.club.ui.backend;
+
+import com.club.ClubMod;
+import com.club.compat.Mtx;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.util.Identifier;
+import org.joml.Matrix4f;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import static org.lwjgl.opengl.GL32C.*;
+
+/** Immediate renderer for clients whose shader registration API differs from 1.21.1.
+ * Minecraft retains ownership of the framebuffer and atlas textures. */
+public final class UiShaders {
+    private UiShaders() {}
+    public static ShaderProgram SDF, SDF_BATCH, GLASS, ICON, TEXT;
+    private static boolean attempted,registered;
+    public static void register() {registered=true;}
+    public static boolean ready() {
+        if (!registered) return false;
+        if (!attempted) {
+            try {if (!org.lwjgl.opengl.GL.getCapabilities().OpenGL32)return false;}
+            catch(IllegalStateException noContext){return false;}
+            attempted=true;
+            try {
+                SDF=new ShaderProgram("ui_sdf_shape");
+                SDF_BATCH=new ShaderProgram("ui_sdf_batch");
+                TEXT=new ShaderProgram("ui_msdf_text");
+                ICON=new ShaderProgram("ui_icon");
+                GLASS=new ShaderProgram("ui_glass");
+            } catch (Exception ex) { ClubMod.LOGGER.error("[Club] Direct renderer failed",ex); }
+        }
+        return TEXT!=null && SDF!=null && SDF_BATCH!=null;
+    }
+    public static boolean iconReady(){return ready() && ICON!=null;}
+
+    static final class ShaderProgram {
+        final int id;
+        final HashMap<String,GlUniform> uniforms=new HashMap<>();
+        static String read(String path) throws Exception {
+            try(var in=UiShaders.class.getResourceAsStream("/assets/club/immediate/"+path)){
+                if(in==null)throw new java.io.IOException(path);
+                String s=new String(in.readAllBytes(),StandardCharsets.UTF_8);
+                var match=java.util.regex.Pattern.compile("#moj_import <club:([^>]+)>").matcher(s);
+                while(match.find())s=s.replace(match.group(),read("include/"+match.group(1)));
+                return s;
+            }
+        }
+        static int shader(int kind,String path)throws Exception{
+            int id=glCreateShader(kind);
+            glShaderSource(id,read("core/"+path));
+            glCompileShader(id);
+            if(glGetShaderi(id,GL_COMPILE_STATUS)==0)throw new IllegalStateException(path+" "+glGetShaderInfoLog(id));
+            return id;
+        }
+        ShaderProgram(String name)throws Exception{
+            int vert=shader(GL_VERTEX_SHADER,(name.equals("ui_glass")?"ui_sdf_batch":name)+".vsh");
+            int frag=shader(GL_FRAGMENT_SHADER,name+".fsh");
+            id=glCreateProgram();
+            glAttachShader(id,vert);glAttachShader(id,frag);
+            glBindAttribLocation(id,0,"Position");glBindAttribLocation(id,1,"Color");
+            glBindAttribLocation(id,2,"UV0");glBindAttribLocation(id,3,"UV1");glBindAttribLocation(id,4,"UV2");
+            glLinkProgram(id);
+            glDeleteShader(vert);glDeleteShader(frag);
+            if(glGetProgrami(id,GL_LINK_STATUS)==0)throw new IllegalStateException(name+" "+glGetProgramInfoLog(id));
+        }
+        GlUniform getUniform(String name) {
+            return uniforms.computeIfAbsent(name,k->new GlUniform(glGetUniformLocation(id,k)));
+        }
+    }
+
+    record GlUniform(int slot) {
+        void set(float f){glUniform1f(slot,f);}
+        void set(int i){glUniform1i(slot,i);}
+        void set(float a,float b){glUniform2f(slot,a,b);}
+        void set(float a,float b,float c,float d){glUniform4f(slot,a,b,c,d);}
+    }
+
+    // One static index buffer per context. Use triangles on both compatibility and core profiles.
+    static final class BufferBuilder {
+        private ByteBuffer bytes=org.lwjgl.BufferUtils.createByteBuffer(1024*1024);
+        private int pos;
+        BufferBuilder vertex(Matrix4f m,float x,float y,float z) {
+            return vertex(m.m00()*x+m.m10()*y+m.m30(),m.m01()*x+m.m11()*y+m.m31(),z);
+        }
+        BufferBuilder vertex(float x,float y,float z) {
+            if(bytes.remaining()<32){
+                ByteBuffer large=org.lwjgl.BufferUtils.createByteBuffer(bytes.capacity()*2);
+                bytes.flip();large.put(bytes);bytes=large;
+            }
+            pos=bytes.position();
+            bytes.putFloat(x).putFloat(y).putFloat(0f).putInt(-1).putLong(0).putLong(0);
+            return this;
+        }
+        BufferBuilder color(int r,int g,int b,int a) {
+            bytes.put(pos+12,(byte)r).put(pos+13,(byte)g).put(pos+14,(byte)b).put(pos+15,(byte)a);
+            return this;
+        }
+        BufferBuilder texture(float x,float y){bytes.putFloat(pos+16,x).putFloat(pos+20,y);return this;}
+        BufferBuilder overlay(int x,int y){bytes.putShort(pos+24,(short)x).putShort(pos+26,(short)y);return this;}
+        BufferBuilder light(int x,int y){bytes.putShort(pos+28,(short)x).putShort(pos+30,(short)y);return this;}
+        BufferBuilder end(){return this;}
+        BufferBuilder endNullable(){return bytes.position()>0?this:null;}
+        BufferBuilder begin(){bytes.clear();return this;}
+    }
+
+    private static int vao,vbo,ebo,cap,texture,oldProgram,oldUnit,oldTexture,oldVao,oldBuffer;
+    private static int srcRgb,dstRgb,srcAlpha,dstAlpha;
+    private static boolean blend,cull,depth;
+    private static final float[] mat=new float[16];
+    private static final Matrix4f matrix=new Matrix4f();
+    private static final BufferBuilder scratch=new BufferBuilder();
+    static BufferBuilder begin(){return scratch.begin();}
+    static void enableScissor(int x,int y,int w,int h){glEnable(GL_SCISSOR_TEST);glScissor(x,y,w,h);}
+    static void disableScissor(){glDisable(GL_SCISSOR_TEST);}
+    static void setShaderTexture(int slot,int id){texture=id;}
+    static void setShaderTexture(int slot,Identifier id){texture=resolve(id);}
+    static int resolve(Identifier id){
+        @TEXTURE@
+    }
+    static void setShader(java.util.function.Supplier<ShaderProgram> supplier){
+        ShaderProgram s=supplier.get();
+        oldProgram=glGetInteger(GL_CURRENT_PROGRAM);
+        oldUnit=glGetInteger(GL_ACTIVE_TEXTURE);
+        glActiveTexture(GL_TEXTURE0);
+        oldTexture=glGetInteger(GL_TEXTURE_BINDING_2D);
+        oldVao=glGetInteger(GL_VERTEX_ARRAY_BINDING);
+        oldBuffer=glGetInteger(GL_ARRAY_BUFFER_BINDING);
+        srcRgb=glGetInteger(GL_BLEND_SRC_RGB);dstRgb=glGetInteger(GL_BLEND_DST_RGB);
+        srcAlpha=glGetInteger(GL_BLEND_SRC_ALPHA);dstAlpha=glGetInteger(GL_BLEND_DST_ALPHA);
+        blend=glIsEnabled(GL_BLEND);cull=glIsEnabled(GL_CULL_FACE);depth=glIsEnabled(GL_DEPTH_TEST);
+        glEnable(GL_BLEND);glDisable(GL_CULL_FACE);glDisable(GL_DEPTH_TEST);
+        glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
+        glUseProgram(s.id);
+        var win=MinecraftClient.getInstance().getWindow();
+        glUniformMatrix4fv(s.getUniform("ProjMat").slot(),false,matrix.setOrtho(0,win.getScaledWidth(),win.getScaledHeight(),0,-1,1).get(mat));
+        glUniformMatrix4fv(s.getUniform("ModelViewMat").slot(),false,matrix.identity().get(mat));
+        s.getUniform("ColorModulator").set(1,1,1,1);
+        s.getUniform("Sampler0").set(0);
+    }
+    static void drawWithGlobalProgram(BufferBuilder bb){
+        try {
+            int n=bb.bytes.position()/128;
+            if(n==0)return;
+            if(vao==0){
+                vao=glGenVertexArrays();vbo=glGenBuffers();ebo=glGenBuffers();
+                glBindVertexArray(vao);glBindBuffer(GL_ARRAY_BUFFER,vbo);
+                glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,ebo);
+                for(int i=0;i<5;i++)glEnableVertexAttribArray(i);
+                glVertexAttribPointer(0,3,GL_FLOAT,false,32,0L);
+                glVertexAttribPointer(1,4,GL_UNSIGNED_BYTE,true,32,12L);
+                glVertexAttribPointer(2,2,GL_FLOAT,false,32,16L);
+                glVertexAttribIPointer(3,2,GL_SHORT,32,24L);
+                glVertexAttribIPointer(4,2,GL_SHORT,32,28L);
+            } else {glBindVertexArray(vao);glBindBuffer(GL_ARRAY_BUFFER,vbo);}
+            if(n>cap){
+                cap=Math.max(1024,n*2);
+                int[] ix=new int[cap*6];
+                for(int i=0;i<cap;i++){
+                    int a=i*6,j=i*4;
+                    ix[a]=j;ix[a+1]=j+1;ix[a+2]=j+2;ix[a+3]=j+2;ix[a+4]=j+3;ix[a+5]=j;
+                }
+                glBufferData(GL_ELEMENT_ARRAY_BUFFER,ix,GL_STATIC_DRAW);
+            }
+            glBindTexture(GL_TEXTURE_2D,texture);
+            bb.bytes.flip();
+            glBufferData(GL_ARRAY_BUFFER,bb.bytes,GL_STREAM_DRAW);
+            glDrawElements(GL_TRIANGLES,n*6,GL_UNSIGNED_INT,0L);
+        } finally {
+            glBindVertexArray(oldVao);glBindBuffer(GL_ARRAY_BUFFER,oldBuffer);
+            glBindTexture(GL_TEXTURE_2D,oldTexture);glActiveTexture(oldUnit);
+            glUseProgram(oldProgram);
+            glBlendFuncSeparate(srcRgb,dstRgb,srcAlpha,dstAlpha);
+            if(!blend)glDisable(GL_BLEND);
+            if(cull)glEnable(GL_CULL_FACE);
+            if(depth)glEnable(GL_DEPTH_TEST);
+            bb.bytes.clear();
+        }
+    }
+
+    static void textured(net.minecraft.client.gui.DrawContext ctx,Identifier image,int x,int y,int w,int h,float u,float v,int sw,int sh,int tw,int th,int color){
+        if(!iconReady())return;
+        Backends.MODERN_R.flush();Backends.MODERN_T.flush();IconBatch.flush();
+        var m=Mtx.model(ctx);
+        int r=(color>>>16)&255,g=(color>>>8)&255,b=color&255,a=color>>>24;
+        var bb=begin();
+        bb.vertex(m,x,y,0).texture(u/tw,v/th).color(r,g,b,a);
+        bb.vertex(m,x,y+h,0).texture(u/tw,(v+sh)/th).color(r,g,b,a);
+        bb.vertex(m,x+w,y+h,0).texture((u+sw)/tw,(v+sh)/th).color(r,g,b,a);
+        bb.vertex(m,x+w,y,0).texture((u+sw)/tw,v/th).color(r,g,b,a);
+        int t=resolve(image);
+        setShader(()->ICON);
+        texture=t;
+        drawWithGlobalProgram(bb);
+    }
+}

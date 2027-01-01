@@ -1,0 +1,56 @@
+package com.club.compat;
+
+import com.mojang.blaze3d.systems.RenderSystem;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.font.TextRenderer;
+import net.minecraft.client.gui.DrawableHelper;
+import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.item.ItemStack;
+import net.minecraft.text.Text;
+import net.minecraft.util.Identifier;
+import org.lwjgl.opengl.GL11;
+
+public final class DrawContext {
+    private final MatrixStack stack;
+    private static final MinecraftClient mc=MinecraftClient.getInstance();
+    private final java.nio.FloatBuffer matrix=org.lwjgl.BufferUtils.createFloatBuffer(16);
+    private final org.joml.Matrix4f model=new org.joml.Matrix4f();
+    public DrawContext(MatrixStack matrices){stack=matrices;}
+    public MatrixStack getMatrices(){return stack;}
+    public org.joml.Matrix4f model(){stack.peek().getModel().writeRowFirst(matrix);return model.set(matrix);}
+    public int getScaledWindowWidth(){return mc.getWindow().getScaledWidth();}
+    public int getScaledWindowHeight(){return mc.getWindow().getScaledHeight();}
+    public void fill(int x,int y,int r,int b,int color){DrawableHelper.fill(stack,x,y,r,b,color);}
+    public void drawText(TextRenderer tr,String s,int x,int y,int color,boolean shadow){
+        if(shadow)tr.drawWithShadow(stack,s,x,y,color);else tr.draw(stack,s,x,y,color);
+    }
+    public void drawCenteredTextWithShadow(TextRenderer tr,String s,int x,int y,int color){
+        DrawableHelper.drawCenteredText(stack,tr,s,x,y,color);
+    }
+    public void drawCenteredTextWithShadow(TextRenderer tr,Text s,int x,int y,int color){
+        DrawableHelper.drawCenteredText(stack,tr,s,x,y,color);
+    }
+    public void drawTexture(Identifier id,int x,int y,int w,int h,float u,float v,int sw,int sh,int tw,int th){
+        mc.getTextureManager().bindTexture(id);
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        DrawableHelper.drawTexture(stack,x,y,w,h,u,v,sw,sh,tw,th);
+    }
+    public void drawItem(ItemStack s,int x,int y){
+        RenderSystem.pushMatrix();
+        try {RenderSystem.multMatrix(stack.peek().getModel());mc.getItemRenderer().renderInGuiWithOverrides(s,x,y);}
+        finally {RenderSystem.popMatrix();}
+    }
+    public void drawItemInSlot(TextRenderer tr,ItemStack s,int x,int y){
+        RenderSystem.pushMatrix();
+        try {RenderSystem.multMatrix(stack.peek().getModel());mc.getItemRenderer().renderGuiItemOverlay(tr,s,x,y);}
+        finally {RenderSystem.popMatrix();}
+    }
+    public void enableScissor(int x,int y,int r,int b){
+        double k=mc.getWindow().getScaleFactor();
+        GL11.glEnable(GL11.GL_SCISSOR_TEST);
+        GL11.glScissor((int)(x*k),mc.getWindow().getFramebufferHeight()-(int)(b*k),
+            Math.max(0,(int)((r-x)*k)),Math.max(0,(int)((b-y)*k)));
+    }
+    public void disableScissor(){GL11.glDisable(GL11.GL_SCISSOR_TEST);}
+}

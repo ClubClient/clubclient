@@ -32,7 +32,13 @@ def launch(root, version, world, dest):
                  if '=' in line and not line.startswith('#'))
     api_ver = props['fabric_api_version']
     api = unique((gradle / 'net.fabricmc.fabric-api/fabric-api' / api_ver).glob(f'*/fabric-api-{api_ver}.jar'))
-    jar = unique((node/'build/libs').glob(f'club-*+mc{version}.jar'))
+    if version=='1.16.5':
+        # The Maven artifact for this release contains only metadata. Use the complete release on Modrinth.
+        api = root / 'build' / api.name
+        if not api.exists() or hashlib.sha512(api.read_bytes()).hexdigest() != '20defa796ea605fbad3285a7216c3bf8ac88bffbd0eee997c77e49dd6fbcf86631ef4ab75ab571d3d402181d1aa5c2bd945985a5119b411ef014b31c4ee1a5fb':
+            raise ValueError('Place Fabric API release IQ3UGSc2 from Modrinth in build/')
+    suffix='.r2' if version=='1.21.1' else ''
+    jar = unique((node/'build/libs').glob(f'club-*+mc{version}{suffix}.jar'))
     if not (world/'level.dat').is_file() or world in dest.parents:
         raise ValueError('Provide a disposable world for the matching version')
     dest.mkdir(parents=True, exist_ok=False)
@@ -52,6 +58,8 @@ def launch(root, version, world, dest):
     options.write_text(options.read_text().replace('en_us',os.getenv('QA_LANG','ru_ru')).replace('960',os.getenv('QA_W','1366')).replace('540',os.getenv('QA_H','768')).replace('guiScale:2','guiScale:'+os.getenv('QA_SCALE','2'))+'skipMultiplayerWarning:true\n',encoding='utf-8')
     cp = [Path(f) for f in runtime['cp'] if 'remapped_mods' not in f and Path(f).suffix == '.jar'
           and not Path(f).name.startswith(('minecraft-merged', 'mappings.', 'dev-launch-injector', 'fabric-log4j-util'))]
+    if version=='1.16.5':
+        cp=[f for f in cp if not f.name.startswith('joml-')]
     loader = unique(p for p in cp if p.name.startswith('fabric-loader-'))
     classes = dest/'classes'
     subprocess.run(['javac', '-encoding','UTF-8','-proc:none', '--release', '21', '-cp', str(loader), '-d', str(classes),
@@ -68,10 +76,13 @@ def launch(root, version, world, dest):
     args = [s.strip() for s in Path(config).read_text(encoding='utf-8').splitlines()]
     classpath = os.pathsep.join(str(p).replace('\\','/') for p in cp)
     (dest/'classpath.args').write_text('-classpath\n"'+classpath+'"\n',encoding='utf-8')
-    cmd = ['java','-Xmx1152m','-XX:ActiveProcessorCount=4','-Dfabric.development=false','-Dqa.jar='+jar.name,'-Dqa.mode='+os.getenv('QA_MODE','screens'),'@classpath.args',
+    cmd = ['java','-Xmx1152m','-XX:ActiveProcessorCount=4','-Dfabric.noGui=true','-Dfabric.development=false','-Dqa.game='+version,'-Dqa.jar='+jar.name,'-Dqa.mode='+os.getenv('QA_MODE','screens'),'@classpath.args',
            'net.fabricmc.loader.impl.launch.knot.KnotClient','--username','ClubSmoke',
-           '--accessToken','local-test','--version',version,'--assetIndex',args[args.index('--assetIndex')+1],
+           '--accessToken','local-test','--version',version,'--assetIndex',env.get('QA_INDEX', args[args.index('--assetIndex')+1]),
            '--assetsDir',args[args.index('--assetsDir')+1],'--quickPlaySingleplayer','ClubSmoke']
+    if version=='1.16.5':
+        cmd=cmd[:-2]
+        cmd[1:1]=['-D'+s for s in args if s.startswith(('java.library.path=', 'org.lwjgl.librarypath='))]
     with (dest/'run.log').open('wb') as log:
         subprocess.run(cmd, cwd=dest, env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=315,
                        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
@@ -88,7 +99,7 @@ def launch(root, version, world, dest):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('version', choices=['1.21.1','1.21.6','1.21.8','1.21.11'])
+    parser.add_argument('version', choices=['1.16.5','1.20.1','1.21','1.21.4','1.21.5','1.21.1','1.21.6','1.21.8','1.21.11'])
     parser.add_argument('world', type=Path)
     parser.add_argument('output', type=Path)
     options = parser.parse_args()
