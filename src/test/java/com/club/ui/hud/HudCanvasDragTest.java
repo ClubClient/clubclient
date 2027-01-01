@@ -22,6 +22,48 @@ class HudCanvasDragTest {
         @Override public int[] box(net.minecraft.client.MinecraftClient mc) { return scaledBox(x, y, cw, ch, scale); }
     }
 
+    @Test void cloverStatusKeepsSeparateDragTargetsAndDoesNotSaveAutomaticPlacement() {
+        FakeElement fps = new FakeElement("info", 8, 8, 1, 46, 15);
+        FakeElement sprint = new FakeElement("sprint", -1, -1, 1, 38, 15);
+        fps.layout(8, 8, 46, 15);
+        sprint.layout(8, 26, 38, 15);
+        HudCanvas canvas = new HudCanvas(true, true).add(sprint).add(fps);
+        canvas.setScreen(960, 540);
+        assertTrue(CloverLayout.joinStatus(fps, sprint, 960, java.util.List.of(fps, sprint), new int[0][], 0));
+        assertSame(fps, canvas.elementAt(35, 16));
+        assertSame(sprint, canvas.elementAt(75, 16));
+        assertSame(fps, canvas.elementAt(53.999, 16));
+        assertSame(sprint, canvas.elementAt(54, 16));
+        assertNull(canvas.elementAt(92, 16));
+        assertEquals(54, sprint.xLeft());
+        assertEquals(8, sprint.yTop());
+        assertEquals(-1, sprint.cfgX());
+        assertEquals(-1, sprint.cfgY());
+    }
+
+    @Test void cloverStatusRespectsObstaclesAndCustomLayout() {
+        FakeElement fps = new FakeElement("info", 8, 8, 1, 46, 15);
+        FakeElement sprint = new FakeElement("sprint", -1, -1, 1, 38, 15);
+        FakeElement other = new FakeElement("effects", 89, 8, 1, 40, 35);
+        fps.layout(8, 8, 46, 15);
+        sprint.layout(8, 26, 38, 15);
+        other.layout(89, 8, 40, 35);
+        int[][] obstacles = {{76, 8, 32, 16}};
+        assertFalse(CloverLayout.joinStatus(fps, sprint, 95, java.util.List.of(), obstacles, 0));
+        assertFalse(CloverLayout.joinStatus(fps, sprint, 400, java.util.List.of(), obstacles, 1));
+        assertFalse(CloverLayout.joinStatus(fps, sprint, 400, java.util.List.of(other), obstacles, 0));
+        sprint.scale = 1.25f;
+        assertFalse(CloverLayout.joinStatus(fps, sprint, 400, java.util.List.of(), obstacles, 0));
+        sprint.scale = 1;
+        fps.cfgX(12);
+        assertFalse(CloverLayout.joinStatus(fps, sprint, 400, java.util.List.of(), obstacles, 0));
+        fps.cfgX(8);
+        sprint.cfgX(16);
+        assertFalse(CloverLayout.joinStatus(fps, sprint, 400, java.util.List.of(), obstacles, 0));
+        assertEquals(8, sprint.xLeft());
+        assertEquals(26, sprint.yTop());
+    }
+
     @Test void armorColorsMatchDisplayedValuesAtBothBoundaries() {
         for (int p = 0; p <= 100; p++) {
             int color = p < 25 ? ArmorReadout.LOW : p < 60 ? ArmorReadout.WARN : com.club.ui.theme.ClubSurfaces.TEXT;

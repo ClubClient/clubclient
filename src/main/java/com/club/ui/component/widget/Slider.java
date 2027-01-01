@@ -51,6 +51,11 @@ public final class Slider extends Container {
     /** Overrides the accent colour (fill/knob/focus ring); 0 restores the theme accent. */
     public Slider accent(int color) { this.accent = color; return this; }
     public float value() { return value; }
+    /** Inverse of Track.mapTo for in-game input verification at any canvas scale. */
+    public float trackX(float fraction) {
+        return track.xLeft() + TRACK_INSET
+                + Math.clamp(fraction, 0f, 1f) * Math.max(1f, track.width() - 2 * TRACK_INSET);
+    }
 
     /** Refresh a bound value without committing a new user gesture. */
     public void syncValue(float current) { value = quantize(current, min, max, step); }

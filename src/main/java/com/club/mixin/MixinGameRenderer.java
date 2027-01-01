@@ -18,6 +18,11 @@ import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 
 @Mixin(GameRenderer.class)
 public class MixinGameRenderer {
+    @Inject(method = "renderWorld", at = @At("HEAD"))
+    private void club$startView(CallbackInfo ci) {
+        com.club.modules.itemview.FlatItems.frame();
+    }
+
 
     /** NoHurtCam: skip the damage view tilt entirely. */
     @Inject(method = "tiltViewWhenHurt", at = @At("HEAD"), cancellable = true)

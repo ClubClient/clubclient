@@ -1,5 +1,6 @@
 package com.club.config;
 
+import com.club.modules.itemview.ItemView;
 import com.club.ClubMod;
 import com.club.modules.binds.ModuleBinds;
 import com.club.recovery.ClubRecovery;
@@ -35,8 +36,8 @@ public class ClubConfig {
     public boolean smallTotem = true;
 
     // --- module sections ---
-    public Hands hands = new Hands();
-    public Animations animations = new Animations();
+    public ItemView itemView = new ItemView();
+    public ItemView.Motion strikes = new ItemView.Motion();
     public Zoom zoom = new Zoom();
     public ToggleSprint toggleSprint = new ToggleSprint();
     public ScreenStretch screenStretch = new ScreenStretch();
@@ -44,13 +45,21 @@ public class ClubConfig {
     public boolean noFireOverlay = true;
     public boolean noBobbing = true;
     public boolean shulkerTooltip = true; // hover a shulker box to see its contents as an item grid; on by default (QoL)
-    // Low Shield is NOT here on purpose (owner: "как и щит… вшита внутрь и всегда включена"). Like the perf
-    // culls, it is baked into the renderer with no toggle and no setting — see com.club.mixin.MixinHeldItemRenderer.
     public boolean fullbright = false; // full lightmap — off by default, mirrored in FullbrightModule
     // Saturation (AppleSkin-style): surfaces the hidden saturation/food-restore state on the vanilla food &
     // health bars, plus food values in item tooltips. OFF by default — it reveals state the game hides, so it
     // is opt-in like fullbright, never turned on behind the player's back. Read directly by MixinInGameHud.
     public boolean saturation = false;
+    /** Menu appearance only. Older configurations default to Sakura. */
+    public boolean constellation = false;
+    public boolean menuLite = false;
+    public boolean menuDecorations = true;
+    public boolean menuAnimations = true;
+    public boolean menuBlur = true;
+
+    public boolean showMenuDecorations() { return !menuLite && menuDecorations; }
+    public boolean animateMenu() { return !menuLite && menuAnimations; }
+    public boolean blurMenu() { return !menuLite && menuBlur; }
     // Per-module toggle keybinds (Stage 43): module name → InputUtil translation key ("key.keyboard.r").
     // Bound from each module's popover; fired by ModuleBinds on key edges while no screen is open.
     public java.util.Map<String, String> moduleBinds = new java.util.HashMap<>();
@@ -113,32 +122,6 @@ public class ClubConfig {
 
     // (menuX/menuY removed 2026-07-02: the menu is fixed centred — stale keys in old files are ignored by Gson)
 
-    /** Position/scale for one visual hand side. */
-    public static class HandSide {
-        public float scale = 1.0f;
-        public float offsetX = 0.0f;
-        public float offsetY = 0.0f;
-        public float offsetZ = 0.0f;
-    }
-
-    public static class Hands {
-        public boolean enabled = true; // master toggle; when false hands render vanilla
-        public HandSide rightHand = new HandSide();
-        public HandSide leftHand = new HandSide();
-        // MIGRATION SHIM (pre-v3, read ONLY by migrate()): the old single-hand settings. Boxed so
-        // migrate() can detect "present in an old file" (non-null) vs "absent" (null), carry them into
-        // rightHand, then null them out. Live code must NEVER read these — the per-side HandSide fields
-        // above are the real schema. Kept (not deleted) so a truly old file still upgrades cleanly.
-        public Float scale, offsetX, offsetY, offsetZ;
-    }
-
-    public static class Animations {
-        public boolean enabled = true; // master toggle; when false the vanilla swing is kept
-        public String type = "CLASSIC"; // AnimationType name
-        public float speed = 1.0f;       // 0.5 - 2.0
-        public float amplitude = 1.0f;   // 0.5 - 1.5
-    }
-
     public static class Zoom {
         public boolean enabled = true;   // master toggle; the hold-key only works when on
         public float factor = 4.0f;      // world-FOV divisor while zoomed (2..8, scroll-adjustable)
@@ -161,6 +144,30 @@ public class ClubConfig {
         // Width at placement time. Positive for right, negative for centre, absent for left.
         public java.util.Map<String, Integer> origins = new java.util.HashMap<>();
         public int style = 0; // 0 Clover, 1 Air, 2 Contrast
+        public static final int MIN_OPACITY = 50, MAX_OPACITY = 95;
+        public int cloverTint = 0; // 0 graphite, 1 plum, 2 cherry
+        public int cloverOpacity = 69;
+        // Sparse overrides keep the two original profile fields as defaults for untouched widgets.
+        public java.util.Map<String, Integer> cloverTints = new java.util.HashMap<>();
+        public java.util.Map<String, Integer> cloverOpacities = new java.util.HashMap<>();
+        private static final java.util.Set<String> GLASS_WIDGETS = java.util.Set.of(
+                "info", "sprint", "armor", "effects", "hitDistance");
+
+        public int tintFor(String id) { return cloverTints.getOrDefault(id, cloverTint); }
+        public int opacityFor(String id) { return cloverOpacities.getOrDefault(id, cloverOpacity); }
+
+        private void sanitizeGlass() {
+            if (cloverTint < 0 || cloverTint > 2) cloverTint = 0;
+            cloverOpacity = Math.clamp(cloverOpacity, MIN_OPACITY, MAX_OPACITY);
+            if (cloverTints == null) cloverTints = new java.util.HashMap<>();
+            if (cloverOpacities == null) cloverOpacities = new java.util.HashMap<>();
+            cloverTints.entrySet().removeIf(e -> e.getKey() == null || !GLASS_WIDGETS.contains(e.getKey())
+                    || e.getValue() == null || e.getValue() < 0 || e.getValue() > 2);
+            cloverOpacities.entrySet().removeIf(e -> e.getKey() == null || !GLASS_WIDGETS.contains(e.getKey())
+                    || e.getValue() == null);
+            cloverOpacities.replaceAll((id, value) -> Math.clamp(value, MIN_OPACITY, MAX_OPACITY));
+        }
+
         public boolean armor = true;
         public boolean potions = true;
         public boolean target = true;
@@ -499,10 +506,10 @@ public class ClubConfig {
 
     /** Guards against null sub-objects when loading an old/partial file. */
     private void sanitize() {
-        if (hands == null) hands = new Hands();
-        if (hands.rightHand == null) hands.rightHand = new HandSide();
-        if (hands.leftHand == null) hands.leftHand = new HandSide();
-        if (animations == null) animations = new Animations();
+        if (itemView == null) itemView = new ItemView();
+        if (strikes == null) strikes = new ItemView.Motion();
+        itemView.sanitize();
+        strikes.sanitize();
         if (zoom == null) zoom = new Zoom();
         zoom.factor = inRange(zoom.factor, 2f, 8f, 4f);
         zoom.smoothness = inRange(zoom.smoothness, 0f, 1f, .5f);
@@ -526,26 +533,18 @@ public class ClubConfig {
         if (hitboxes.colorB < 0 || hitboxes.colorB > last) hitboxes.colorB = com.club.combat.HitboxColors.WHITE;
         if (hud == null) hud = new Hud();
         if (hud.origins == null) hud.origins = new java.util.HashMap<>();
-        hud.origins.entrySet().removeIf(e -> !ProfileMerge.POSITIONS.containsKey(e.getKey())
-                || e.getValue() == null || Math.abs((long) e.getValue()) > 65536);
+        hud.origins.entrySet().removeIf(e -> ProfileMerge.positionFor(e.getKey()) == null
+                || e.getValue() == null || Math.abs((long) e.getValue()) > 65536
+                || (e.getKey().endsWith("W") || e.getKey().endsWith("H")) && e.getValue() <= 0);
         // Canonicalize armorLayout ONCE here (Stage 29) instead of clamping at every read site: an
         // old/hand-edited value (e.g. the retired 2, or junk) self-heals to 0/1 on load.
         hud.armorLayout = ArmorLayout.fromIndex(hud.armorLayout).index();
         if (hud.style < 0 || hud.style > 2) hud.style = 0;
+        hud.sanitizeGlass();
     }
 
     /** Only transform data that used an older representation. Field defaults cover missing values. */
     private void migrate(JsonObject source, int schema, boolean versioned) {
-        JsonObject rawHands = section(source, "hands");
-        JsonObject rawRight = section(rawHands, "rightHand");
-        if (schema < 3) {
-            if (!rawRight.has("scale") && hands.scale != null) hands.rightHand.scale = hands.scale;
-            if (!rawRight.has("offsetX") && hands.offsetX != null) hands.rightHand.offsetX = hands.offsetX;
-            if (!rawRight.has("offsetY") && hands.offsetY != null) hands.rightHand.offsetY = hands.offsetY;
-            if (!rawRight.has("offsetZ") && hands.offsetZ != null) hands.rightHand.offsetZ = hands.offsetZ;
-        }
-        hands.scale = hands.offsetX = hands.offsetY = hands.offsetZ = null;
-
         JsonObject rawHud = section(source, "hud");
         if (schema < 17 && !rawHud.isEmpty()) {
             if (!rawHud.has("armorLayout")) hud.armorLayout = ArmorLayout.COLUMN.index();
@@ -577,16 +576,7 @@ public class ClubConfig {
     }
 
     private void normalizeRanges() {
-        animations.type = com.club.modules.animations.AnimationType.fromName(animations.type).name();
         screenStretch.preset = com.club.modules.screenstretch.StretchPreset.fromName(screenStretch.preset).name();
-        for (HandSide hand : new HandSide[]{hands.rightHand, hands.leftHand}) {
-            hand.scale = inRange(hand.scale, 0.5f, 2f, 1f);
-            hand.offsetX = inRange(hand.offsetX, -1f, 1f, 0f);
-            hand.offsetY = inRange(hand.offsetY, -1f, 1f, 0f);
-            hand.offsetZ = inRange(hand.offsetZ, -1f, 1f, 0f);
-        }
-        animations.speed = inRange(animations.speed, 0.5f, 2f, 1f);
-        animations.amplitude = inRange(animations.amplitude, 0.5f, 1.5f, 1f);
         hud.armorScale = inRange(hud.armorScale, 0.5f, 2f, 1f);
         hud.potionScale = inRange(hud.potionScale, 0.5f, 2f, 1f);
         hud.targetScale = inRange(hud.targetScale, 0.5f, 2f, 1f);

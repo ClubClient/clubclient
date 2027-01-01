@@ -1,28 +1,22 @@
-![ClubClient 0.1.7, a glass club floating above a cherry valley](https://raw.githubusercontent.com/ClubClient/clubclient/v0.1.7/docs/gallery/01-ClubClient.jpg)
-
 # ClubClient
 
-Put your armor above the hotbar, move effect timers next to the crosshair and pick a swing you like. ClubClient is a free, open-source Fabric mod for Minecraft Java.
+Put your armor above the hotbar, move effect timers next to the crosshair and adjust the items you hold. ClubClient is a free, open-source Fabric mod for Minecraft Java.
 
-**New in 0.1.7** 🎉 Six more swings, a searchable menu in English and Russian, three HUD styles and a way to copy just your layout between instances. [Read the full changes](https://github.com/ClubClient/clubclient/releases/tag/v0.1.7).
+## Sakura and Constellation
 
-## Find a setting
+Open **Right Shift** and click the Club emblem to switch between **Sakura** and **Constellation**. Right-click it for **Appearance**. Turn off blur, animation or decorations individually, or pause all three with **Lightweight mode**. Press **/** to search the four groups.
 
-Press **Right Shift** to open Club, then **/** to search across categories. The switch turns a module on or off. The arrow opens its settings. In the Russian interface, you can type names in either language.
+[What's new](https://github.com/ClubClient/clubclient/releases/tag/v0.1.8) · [Что нового на русском](https://github.com/ClubClient/clubclient/blob/v0.1.8/docs/UPDATE-0.1.8-RU.md)
 
-![The new Club menu with search, categories and switches](https://raw.githubusercontent.com/ClubClient/clubclient/v0.1.7/docs/gallery/02-Module-Search.jpg)
+## Set up your view
 
-## Pick a swing
-
-Choose from 12 styles including vanilla. Try Arc or one of the six new swings, adjust speed and amplitude, then drag the timeline to compare it with the original. Each hand has its own position and scale. Low Shield and Small Totem have separate switches.
+Open **Hands** with an item in each hand. Set position and size independently on either side, or use Copy to match them. Hands draws flat item models and keeps filled maps readable. Pick one of eight swings in **Animations** and adjust tempo and travel. Turning on Animations enables Hands. Low Shield and Small Totem have separate switches.
 
 Hold **C** to zoom and turn the wheel to change magnification. You can rebind Zoom and the menu in Minecraft Controls.
 
-![Comparing Arc with the original first-person swing](https://raw.githubusercontent.com/ClubClient/clubclient/v0.1.7/docs/gallery/03-Animations.jpg)
-
 ## Take your HUD with you
 
-Choose Clover, Air or Contrast. Drag, resize or hide armor, status effects, FPS, sprint status and other widgets. Use the arrow keys to line things up and **Ctrl+Z** to undo up to 32 changes in the current session.
+Choose Clover, Air or Contrast. Clover lets you set the tint and opacity separately for FPS, sprint, armor, status effects and hit distance. Drag, resize or hide armor, status effects, FPS, sprint status and other widgets. Use the arrow keys to line things up and **Ctrl+Z** to undo up to 32 changes in the current session.
 
 Switching modpacks? Open **Settings Transfer**, copy your profile and review it in the other instance. Select just the HUD to keep your other settings intact. Club saves a backup before importing over an existing profile.
 
@@ -39,6 +33,6 @@ Both start off. **Hit Distance** measures the distance at the moment of an attac
 2. Install Java 21, [Fabric Loader](https://fabricmc.net/use/) and [Fabric API](https://modrinth.com/mod/fabric-api) for your version.
 3. Put **one matching Club JAR** in the instance’s `mods` folder. If you’re updating, move the previous Club JAR out first.
 
-Club runs on the client. Background FPS is available on 1.21.1 only. Lighting can differ with shaders. Freelook and Item Scrolling were removed in 0.1.7.
+Club runs on the client. Background FPS is available on 1.21.1 only. Lighting can differ with shaders. Back up your settings when coming from 0.1.7. The old hand and swing controls have changed.
 
 [Join the Discord](https://discord.gg/kq2DYuTQnW) · [Source code](https://github.com/ClubClient/clubclient) · [Report a bug](https://github.com/ClubClient/clubclient/issues)

@@ -1,6 +1,6 @@
 # Club — docs
 
-For 0.1.7 use the [current feature list](../README.md), [verification guide](VERIFY.md),
+For 0.1.8 use the [current feature list](../README.md), [verification guide](VERIFY.md),
 [release checklist](LAUNCH.md), [listing](MODRINTH.md) and [changelog](CHANGELOG.md).
 Earlier design notes and historical experiments below describe older builds. References to
 Freelook, Item Scrolling and server policies in those notes are historical.
@@ -19,7 +19,7 @@ These describe how Club works **now**, and are kept true.
 | [DESIGN.md](DESIGN.md) | The design system: palette, type, spacing. Frozen — flat, dark, no glow. |
 | [HUD-LANGUAGE.md](HUD-LANGUAGE.md) | The HUD's visual grammar. Source of truth for any HUD element. |
 | [HUDS.md](HUDS.md) | Every HUD element and its settings. |
-| [ANIMATIONS.md](ANIMATIONS.md) | Hand positioning and attack animations. |
+| [HANDS.md](HANDS.md) | First-person item transforms and checks. |
 | [ITEMSCROLL.md](ITEMSCROLL.md) | Item Scroll: gestures, bindings, the server-policy gate. |
 | [PERF.md](PERF.md) | What Club culls, how it was measured, and what it refuses to claim. |
 | [UI-V2.md](UI-V2.md) · [UI-V2-MENU.md](UI-V2-MENU.md) | The UI stack: render architecture, menu and widget system. |

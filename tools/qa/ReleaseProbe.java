@@ -47,14 +47,17 @@ public final class ReleaseProbe implements ClientModInitializer {
         if (loaded == 70) {
             if (mc.getField("field_1755").get(client) != menu) throw new IllegalStateException("menu closed");
             int count = (Integer) menu.getClass().getMethod("displayedModuleCount").invoke(menu);
-            if (count < 1 || menu.getClass().getMethod("controlPoint", String.class).invoke(menu,"name/Hands") == null)
+            var point=menu.getClass().getMethod("controlPoint", String.class);
+            var id=Class.forName("com.club.ui.menu.ModuleId").getMethod("fromKey",String.class);
+            if (count < 20 || point.invoke(menu,"name/Armor") == null
+                    || id.invoke(null,"Hands") == null || id.invoke(null,"Animations") == null)
                 throw new IllegalStateException("missing module controls");
             Class<?> config = Class.forName("com.club.config.ClubConfig");
             if (config.getMethod("saveWarning").invoke(null) != null) throw new IllegalStateException("settings error");
             String profile = (String) config.getMethod("exportSettings").invoke(null);
-            if (profile == null || !profile.contains("hands")) throw new IllegalStateException("invalid profile");
+            if (profile == null || !profile.contains("hud") || !profile.contains("itemView") || !profile.contains("strikes") || profile.contains("hands") || profile.contains("animations")) throw new IllegalStateException("invalid profile");
             Files.writeString(Path.of("release-result.txt"), "PASS packaged " + jar.getFileName()
-                    + " development=false world=joined modules=" + count + " hands=visible profile=exported\n");
+                    + " development=false world=joined modules=" + count + " hands=2D animations=8 profile=exported\n");
             done = true;
             mc.getMethod("method_1592").invoke(client);
         }

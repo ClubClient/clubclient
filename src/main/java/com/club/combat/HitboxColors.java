@@ -4,9 +4,8 @@ package com.club.combat;
  * Curated FLAT palette for the debug-hitbox outline — neutral tones plus Club's single accent
  * (#7CABFF), no glow and no garish rainbow (the frozen design). Two PARALLEL arrays: {@link #NAMES}
  * feeds the menu dropdown, {@link #ARGB} is the packed {@code 0xAARRGGBB} colour the render hooks draw
- * with. The two "On player" / "Default" dropdowns store an INDEX into these arrays — the same shape as
- * Animations storing an enum ordinal — so the palette stays the single source of truth for both the
- * label a player sees and the colour that is drawn.
+ * with. The "On player" and "Default" dropdowns store an index into these arrays. Each entry
+ * pairs the label a player sees with the colour that is drawn.
  *
  * <p>Version-blind and MC-import-free on purpose: it is read by both the client tick and the
  * per-version render mixins, and ClubHarness can assert against it with no Minecraft on the classpath.</p>

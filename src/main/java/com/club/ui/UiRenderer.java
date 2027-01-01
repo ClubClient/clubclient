@@ -8,6 +8,18 @@ public interface UiRenderer {
 
     void gradient(float x, float y, float w, float h, float radius, int colorA, int colorB, Axis axis);
 
+    /**
+     * A slice of a single rounded surface. Both halves share the same outside edges.
+     * The shader-free renderer only supports square corners.
+     */
+    default void verticalSlice(float x, float y, float w, float h, float radius,
+                               float left, float right, int top, int bottom) {
+        gradient(left, y, right - left, h, 0, top, bottom, Axis.VERTICAL);
+    }
+
+    /** Sample the world only for top-level surfaces. The tint remains usable without a sampler. */
+    default void backdrop(float x, float y, float w, float h, float radius, float blur, float alpha) {}
+
     /** Diagonal gradient with a smooth falloff from the given box to a transparent outer edge. */
     default void softGradient(float x, float y, float w, float h, float radius, float feather, int a, int b) {
         // Shader-free fallback. Keep a translucent rim instead of using a high-contrast border.

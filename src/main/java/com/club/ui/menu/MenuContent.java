@@ -1,7 +1,6 @@
 package com.club.ui.menu;
 
 import com.club.config.ClubConfig;
-import com.club.modules.animations.AnimationType;
 import com.club.modules.screenstretch.StretchPreset;
 import com.club.ui.IconGlyph;
 import com.club.ui.component.widget.BoolConsumer;
@@ -53,26 +52,16 @@ public final class MenuContent {
     public record PaletteSetting(String label, int[] swatchesArgb, IntSupplier get, IntConsumer set) implements Setting {}
     public record ActionSetting(String label, Runnable action) implements Setting {}
 
-    /** A named group of settings shown behind a segment selector (e.g. Hands → Right / Left). */
-    public record Tab(String label, List<Setting> settings) {}
-
     /**
      * A module. {@code enabledGet == null} means an action-only module (no master toggle, e.g. HUD Editor).
-     * A module presents its settings either flat ({@code settings}) or split into {@code tabs} (never both).
      */
     public record Module(String name, String desc, IconGlyph icon,
                          BooleanSupplier enabledGet, BoolConsumer enabledSet, Runnable reset,
-                         List<Setting> settings, List<Tab> tabs) {
-        /** Flat-settings module (no tabs). */
-        public Module(String name, String desc, IconGlyph icon,
-                      BooleanSupplier enabledGet, BoolConsumer enabledSet, Runnable reset, List<Setting> settings) {
-            this(name, desc, icon, enabledGet, enabledSet, reset, settings, List.of());
-        }
+                         List<Setting> settings) {
         public boolean hasToggle() { return enabledGet != null; }
         public boolean enabled()   { return enabledGet != null && enabledGet.getAsBoolean(); }
         public void setEnabled(boolean v) { if (enabledSet != null) enabledSet.accept(v); }
         public boolean hasReset()  { return reset != null; }
-        public boolean hasTabs()   { return tabs != null && !tabs.isEmpty(); }
     }
 
     public record Category(String name, IconGlyph icon, List<Module> modules) {
@@ -120,8 +109,17 @@ public final class MenuContent {
     public static List<Category> build(Runnable openHudEditor) {
         ClubConfig c = ClubConfig.get();
         return List.of(
-            new Category("Combat", IconGlyph.COMBAT, List.of(animations(c), hitDistance(c), hitboxes(c))),
+            new Category("Combat", IconGlyph.COMBAT, List.of(hitDistance(c), hitboxes(c))),
             new Category("Visuals", IconGlyph.VISUALS, List.of(
+                new Module("Hands", "Flat items in first person", IconGlyph.PLAYER,
+                        () -> c.itemView.enabled, on -> { c.itemView.enabled = on; save(); }, null, List.of()),
+                new Module("Animations", "Eight item swings", IconGlyph.COMBAT,
+                        () -> c.itemView.enabled && c.strikes.enabled, on -> {
+                            // Without the item layer Minecraft owns the swing. Keep the chosen style.
+                            if (on) c.itemView.enabled = true;
+                            c.strikes.enabled = on;
+                            save();
+                        }, null, List.of()),
                 zoom(c),
                 screenStretch(c),
                 fullbright(c),
@@ -136,9 +134,9 @@ public final class MenuContent {
                             save();
                         }),
                 flag("No Hurt Cam",     "Removes the red damage screen tilt.",       IconGlyph.NO_HURT_CAM, () -> c.noHurtCam,     v -> { c.noHurtCam = v; save(); }),
-                flag("No Fire Overlay", "Hides the first-person flames while burning.", IconGlyph.NO_FIRE_OVERLAY, () -> c.noFireOverlay, v -> { c.noFireOverlay = v; save(); }),
+                flag("No Fire Overlay", "Hides flames in first person. No burning alert is shown", IconGlyph.NO_FIRE_OVERLAY, () -> c.noFireOverlay, v -> { c.noFireOverlay = v; save(); }),
                 flag("No Bobbing",      "Stops the view bobbing as you walk.",        IconGlyph.NO_BOBBING, () -> c.noBobbing,     v -> { c.noBobbing = v; save(); }))),
-            new Category("Player", IconGlyph.PLAYER, List.of(hands(c), toggleSprint(c))),
+            new Category("Player", IconGlyph.PLAYER, List.of(toggleSprint(c))),
             // PERFORMANCE STOPPED BEING A CATEGORY (owner). It briefly held three cards, but two of them —
             // Particles and Block Entities — were culls that are invisible BY CONSTRUCTION and on by default:
             // never dials a player should be tuning, so they are baked in now, with a config-only kill switch
@@ -175,26 +173,6 @@ public final class MenuContent {
      */
     private static Module flag(String name, String desc, IconGlyph icon, BooleanSupplier get, BoolConsumer set) {
         return new Module(name, desc, icon, get, set, null, List.of());
-    }
-
-    private static Module animations(ClubConfig c) {
-        AnimationType[] at = AnimationType.values();
-        String[] labels = new String[at.length];
-        for (int i = 0; i < at.length; i++) labels[i] = at[i].label();
-        // Card descriptions are written for a PLAYER, not for us (owner, v0.1.3 item 6: "всё меню написано на
-        // каком-то логичном, но НЕЧЕЛОВЕЧЕСКОМ английском"). "Custom first-person attack animation" is a
-        // spec line, not a sentence: it names the feature and says nothing about what it does for you.
-        return new Module("Animations", "Replace the vanilla swing with one of your own.", IconGlyph.ANIMATIONS,
-            () -> c.animations.enabled, v -> { c.animations.enabled = v; save(); },
-            // Settings only — the master switch is the CARD's (T2). Reset restores the tuning a player changed,
-            // it does not decide for them whether the module runs.
-            () -> { c.animations.speed = 1f; c.animations.amplitude = 1f; save(); },
-            List.of(
-                new DropdownSetting("Type", labels,
-                        () -> AnimationType.fromName(c.animations.type).ordinal(),
-                        i -> { c.animations.type = at[i].name(); save(); }),
-                new SliderSetting("Speed", 0.5f, 2.0f, 0.01f, () -> c.animations.speed, v -> c.animations.speed = v),
-                new SliderSetting("Amplitude", 0.5f, 1.5f, 0.01f, () -> c.animations.amplitude, v -> c.animations.amplitude = v)));
     }
 
     /**
@@ -315,26 +293,6 @@ public final class MenuContent {
                 new DropdownSetting("Preset", labels,
                         () -> StretchPreset.fromName(c.screenStretch.preset).ordinal(),
                         i -> { c.screenStretch.preset = sp[i].name(); save(); })));
-    }
-
-    private static Module hands(ClubConfig c) {
-        ClubConfig.HandSide rh = c.hands.rightHand, lh = c.hands.leftHand;
-        List<Setting> right = List.of(
-                new SliderSetting("Scale",    0.5f, 2.0f, 0.01f, () -> rh.scale,   v -> rh.scale = v),
-                new SliderSetting("Offset X", -1.0f, 1.0f, 0.01f, () -> rh.offsetX, v -> rh.offsetX = v),
-                new SliderSetting("Offset Y", -1.0f, 1.0f, 0.01f, () -> rh.offsetY, v -> rh.offsetY = v),
-                new SliderSetting("Offset Z", -1.0f, 1.0f, 0.01f, () -> rh.offsetZ, v -> rh.offsetZ = v));
-        List<Setting> left = List.of(
-                new SliderSetting("Scale",    0.5f, 2.0f, 0.01f, () -> lh.scale,   v -> lh.scale = v),
-                new SliderSetting("Offset X", -1.0f, 1.0f, 0.01f, () -> lh.offsetX, v -> lh.offsetX = v),
-                new SliderSetting("Offset Y", -1.0f, 1.0f, 0.01f, () -> lh.offsetY, v -> lh.offsetY = v),
-                new SliderSetting("Offset Z", -1.0f, 1.0f, 0.01f, () -> lh.offsetZ, v -> lh.offsetZ = v));
-        return new Module("Hands", "Reposition and scale the first-person hands.", IconGlyph.HANDS,
-            () -> c.hands.enabled, v -> { c.hands.enabled = v; save(); },
-            // Both hands back to neutral; `enabled` is the card's, not the reset's (T2).
-            () -> { rh.scale = 1f; rh.offsetX = 0f; rh.offsetY = 0f; rh.offsetZ = 0f;
-                    lh.scale = 1f; lh.offsetX = 0f; lh.offsetY = 0f; lh.offsetZ = 0f; save(); },
-            List.of(), List.of(new Tab("Right", right), new Tab("Left", left)));
     }
 
     /** Action-only module: no master toggle, no reset — a single button that opens the HUD editor. */

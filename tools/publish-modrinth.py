@@ -19,7 +19,7 @@ API = 'https://api.modrinth.com/v2'
 PATH = '/project/' + PROJECT
 REPO = 'ClubClient/clubclient'
 GH = 'https://github.com/' + REPO
-UA = {'User-Agent': 'ClubClient/clubclient/0.1.7 (' + GH + ')'}
+UA = {'User-Agent': 'ClubClient/clubclient/0.1.8 (' + GH + ')'}
 TOKEN = os.environ.get('MODRINTH_TOKEN', '').strip()
 
 
@@ -130,7 +130,7 @@ def sync_gallery(config):
         time.sleep(3)
     else:
         raise SystemExit('Gallery verification pending. Previous gallery preserved.')
-    # Only replace the seven known, backed-up 0.1.6 images. Keep unrelated additions.
+    # Only replace the previous images archived with the release sources. Keep unrelated additions.
     for key in config['previous_gallery']:
         if key in current and key not in wanted:
             mr(path, 'DELETE', url=current[key]['url'])

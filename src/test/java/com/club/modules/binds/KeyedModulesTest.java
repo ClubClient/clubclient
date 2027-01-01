@@ -40,7 +40,7 @@ class KeyedModulesTest {
         // not cards at all, and a test asserting things about a card nobody ships tests nothing. The one perf
         // setting that stayed a card, Background FPS, is a set-once preference and belongs on this list.
         for (String setOnce : new String[] {
-                "Hands", "Animations", "Screen Stretch", "HUD Editor",
+                "Screen Stretch", "HUD Editor",
                 "No Hurt Cam", "No Fire Overlay", "No Bobbing",
                 // ("Hide Effects" dropped its card — hiding the vanilla overlay is baked in now.)
                 "Background FPS",

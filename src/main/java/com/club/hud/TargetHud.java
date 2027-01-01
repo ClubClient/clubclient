@@ -17,8 +17,12 @@ public final class TargetHud {
             return;
         }
         long now = System.nanoTime();
-        if (mc.crosshairTarget instanceof EntityHitResult hit && hit.getEntity() instanceof LivingEntity entity
-                && valid(mc, entity)) {
+        if (mc.crosshairTarget instanceof EntityHitResult hit) {
+            if (!(hit.getEntity() instanceof LivingEntity entity) || !valid(mc, entity)
+                    || !Float.isFinite(entity.getHealth()) || !(entity.getMaxHealth() > 0)) {
+                clear();
+                return;
+            }
             current = entity;
             seen = now;
         } else if (current != null && (now - seen > 300_000_000L || !valid(mc, current) || !mc.player.canSee(current))) clear();

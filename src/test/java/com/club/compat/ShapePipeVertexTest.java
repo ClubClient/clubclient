@@ -30,7 +30,7 @@ class ShapePipeVertexTest {
     /** A quad: (10,20)-(50,60), so centre (30,40) and half-size (20,20). */
     private static ShapePipe.ShapeState state(Matrix3x2f pose, int cTL, int cBL, int cBR, int cTR) {
         return new ShapePipe.ShapeState(pose, 10f, 20f, 50f, 60f, 30f, 40f,
-                /*hw*/ 640, /*hh*/ 640, /*rr*/ 384, /*th*/ 0, cTL, cBL, cBR, cTR, null);
+                /*hw*/ 640, /*hh*/ 640, /*rr*/ 384, /*th*/ 0, cTL, cBL, cBR, cTR, null, null);
     }
 
     // ---------------------------------------------------------------------

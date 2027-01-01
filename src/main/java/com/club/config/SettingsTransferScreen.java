@@ -106,7 +106,7 @@ public final class SettingsTransferScreen extends Screen {
     }
 
     private Button action(String label, Button.Variant variant, Runnable run) {
-        var button = new Button(Words.text(label)).variant(variant).compact().onClick(run);
+        var button = new Button(Words.text(label)).accent(ClubSurfaces.menuAccent()).variant(variant).compact().onClick(run);
         actions.children().add(button);
         focus.register(button);
         return button;
@@ -225,8 +225,8 @@ public final class SettingsTransferScreen extends Screen {
     private void renderPanel(float canvasWidth) {
         var r = ui.renderer();
         var text = ui.text();
-        var copyStyle = TextStyle.of(Weight.REGULAR, 9.1f, ClubSurfaces.MUTED);
-        var captionStyle = TextStyle.of(Weight.SEMIBOLD, 10.2f, ClubSurfaces.TEXT);
+        var copyStyle = TextStyle.of(Weight.CLOVER_MEDIUM, 9.1f, ClubSurfaces.MUTED);
+        var captionStyle = TextStyle.of(Weight.CLOVER, 10.2f, ClubSurfaces.TEXT);
         var statusStyle = TextStyle.of(Weight.MEDIUM, 9.3f, ClubSurfaces.TEXT);
         float w = Math.min(pending == null ? 411 : 455, canvasWidth * .92f);
         float x = (canvasWidth - w) / 2, left = x + PAD, right = x + w - PAD;
@@ -244,8 +244,9 @@ public final class SettingsTransferScreen extends Screen {
         float bodyH = footer - bodyY - 9;
 
         r.rect(0, 0, canvasWidth + 2, height / scale + 2, 0x12161019);
-        ClubSurfaces.panel(r, x, y, w, h, 8, true);
-        text.draw(Words.text(title.getString()), left, y + 10, TextStyle.of(Weight.SEMIBOLD, 14f, ClubSurfaces.TEXT));
+        if(com.club.config.ClubConfig.get().blurMenu()) r.backdrop(x, y, w, h, 10, 2.45f, .98f);
+        ClubSurfaces.menuPanel(r, x, y, w, h);
+        text.draw(Words.text(title.getString()), left, y + 10, TextStyle.of(Weight.CLOVER, 14f, ClubSurfaces.TEXT));
         String summary = Words.ru() ? "Изменений " + changeSummary.size()
                 + (replacing ? " · Замена профиля" : " · Объединение") + " · С копией"
                 : changeSummary.size() + (changeSummary.size() == 1 ? " change" : " changes")
@@ -273,7 +274,7 @@ public final class SettingsTransferScreen extends Screen {
                     left + 10, bodyY + 8, statusStyle);
             text.draw(Words.text("Current"), oldX, bodyY + 8, copyStyle);
             text.draw(Words.text("Incoming"), newX, bodyY + 8, copyStyle);
-            var incoming = TextStyle.of(Weight.SEMIBOLD, 10, ClubSurfaces.ACCENT);
+            var incoming = TextStyle.of(Weight.CLOVER, 10, ClubSurfaces.constellation()?0xFFC5B7E5:ClubSurfaces.ACCENT);
             for (int i = first; i < end; i++) {
                 float rowY = bodyY + 27 + (i - first) * 21;
                 var change = changeSummary.get(i);
@@ -321,9 +322,9 @@ public final class SettingsTransferScreen extends Screen {
 
     private String shortValue(String value, float width) {
         value = Words.text(value);
-        if (ui.text().width(value, Weight.SEMIBOLD, 10) <= width) return value;
+        if (ui.text().width(value, Weight.CLOVER, 10) <= width) return value;
         int n = Math.min(value.length(), 60);
-        while (n > 0 && ui.text().width(value.substring(0, n) + "…", Weight.SEMIBOLD, 10) > width) n--;
+        while (n > 0 && ui.text().width(value.substring(0, n) + "…", Weight.CLOVER, 10) > width) n--;
         return value.substring(0, n) + "…";
     }
 

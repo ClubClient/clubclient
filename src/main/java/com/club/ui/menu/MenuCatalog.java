@@ -4,7 +4,6 @@ import com.club.ui.Words;
 
 import com.club.config.ArmorLayout;
 import com.club.config.ClubConfig;
-import com.club.modules.animations.AnimationType;
 import com.club.modules.binds.HoldKeys;
 import com.club.modules.binds.ModuleBinds;
 import com.club.ui.IconGlyph;
@@ -13,7 +12,6 @@ import com.club.ui.menu.MenuContent.ActionSetting;
 import com.club.ui.menu.MenuContent.DropdownSetting;
 import com.club.ui.menu.MenuContent.Module;
 import com.club.ui.menu.MenuContent.Setting;
-import com.club.ui.menu.MenuContent.SliderSetting;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -25,7 +23,6 @@ import java.util.function.Consumer;
 
 /** Navigation and search for the live menu. ModuleId owns the display labels. */
 final class MenuCatalog {
-    static final String ANIMATIONS = "Animations";
     static final String PARTICLES = "Particles";
     enum Layout { POPOVER, PREVIEW, DATA, DIRECT }
     enum Filter {
@@ -69,7 +66,6 @@ final class MenuCatalog {
         overlays.forEach(module -> result.add(new Card(Filter.HUD, module)));
         for (var module : byName.get("Combat")) {
             switch (module.name()) {
-                case ANIMATIONS -> result.add(new Card(Filter.VISUALS, module));
                 case "Hit Distance" -> result.add(new Card(Filter.HUD,
                         new Module(module.name(), "Eye to nearest edge on attack. Damage is not confirmed.", module.icon(),
                                 module.enabledGet(), module.enabledSet(), null,
@@ -78,7 +74,7 @@ final class MenuCatalog {
             }
         }
         for (var module : byName.get("Player")) {
-            result.add(new Card(module.name().equals("Hands") ? Filter.VISUALS : Filter.GAMEPLAY, module));
+            result.add(new Card(Filter.GAMEPLAY, module));
         }
         for (var module : misc) {
             var category = switch (module.name()) {
@@ -127,43 +123,48 @@ final class MenuCatalog {
     }
 
     private static int rank(Module module, String term) {
-        if (term.isEmpty() || label(module).equalsIgnoreCase(term) || module.name().equalsIgnoreCase(term)) return 0;
-        if (Words.text(label(module)).toLowerCase(Locale.ROOT).contains(term) || label(module).toLowerCase(Locale.ROOT).contains(term) || module.name().toLowerCase(Locale.ROOT).contains(term)) return 1;
+        if (term.isEmpty() || label(module).equalsIgnoreCase(term) || module.name().equalsIgnoreCase(term)
+                || Words.text(label(module)).equalsIgnoreCase(term)) return 0;
+        if (matches(label(module), term) || module.name().toLowerCase(Locale.ROOT).contains(term)) return 1;
         return matchedSetting(module, term) != null ? 2 : 3;
     }
 
-    /** A search result can point to one real control, including a preset or hand tab. */
+    private static boolean matches(String label, String term) {
+        return label.toLowerCase(Locale.ROOT).contains(term)
+                || Words.text(label).toLowerCase(Locale.ROOT).contains(term);
+    }
+
+    /** A search result can point to one real control, including a preset. */
     record Match(String caption, String target) {}
 
     static Match matchedSetting(Module module, String query) {
         String term = query.strip().toLowerCase(Locale.ROOT);
-        if (term.isEmpty() || label(module).toLowerCase(Locale.ROOT).contains(term)
+        if (term.isEmpty() || matches(label(module), term)
                 || module.name().toLowerCase(Locale.ROOT).contains(term)) return null;
         for (Setting s : module.settings()) {
-            if (Words.text(s.label()).toLowerCase(Locale.ROOT).contains(term) || s.label().toLowerCase(Locale.ROOT).contains(term)
-                    || module.name().equals(ANIMATIONS) && s instanceof DropdownSetting && "preset".contains(term)) {
-                if (s instanceof DropdownSetting d) return option(module, d, d.get().getAsInt());
+            if (matches(s.label(), term)) {
+                if (s instanceof DropdownSetting d) return option(d, d.get().getAsInt());
                 return new Match(s.label(), "setting/" + s.label());
             }
             if (s instanceof DropdownSetting d) {
                 for (int i = 0; i < d.options().length; i++)
-                    if (d.options()[i].toLowerCase(Locale.ROOT).contains(term)) return option(module, d, i);
+                    if (matches(d.options()[i], term)) return option(d, i);
             }
-        }
-        for (int i = 0; i < module.tabs().size(); i++) {
-            var tab = module.tabs().get(i);
-            if (tab.label().toLowerCase(Locale.ROOT).contains(term)) return new Match(tab.label(), "tab/" + i);
-            for (Setting s : tab.settings())
-                if (Words.text(s.label()).toLowerCase(Locale.ROOT).contains(term) || s.label().toLowerCase(Locale.ROOT).contains(term)) return new Match(s.label(), "setting/" + s.label());
         }
         if (ModuleBinds.hasKeyRow(module.name()) && ("hold key".contains(term) && HoldKeys.isHold(module.name())
                 || "toggle key".contains(term) && !HoldKeys.isHold(module.name()) || term.equals("клавиша")))
             return new Match(HoldKeys.isHold(module.name()) ? "Hold key" : "Toggle key", "details/key");
         return switch (module.name()) {
-            case ANIMATIONS -> alias(term, "Amplitude", "взмах", "анимации", "амплитуда");
+            case "Hands" -> alias(term, "Scale", "2d", "предметы", "меч", "угол", "масштаб", "положение", "item", "weapon");
+            case "Animations" -> {
+                var match = alias(term, "Tempo", "взмах", "удар", "swing", "темп", "attack");
+                for (var swing : com.club.modules.itemview.Strike.values())
+                    if (swing.ru.toLowerCase(java.util.Locale.ROOT).contains(term) || swing.en.toLowerCase(java.util.Locale.ROOT).contains(term))
+                        match = new Match(Words.ru() ? swing.ru : swing.en, "move/" + swing.name());
+                yield match;
+            }
             case "Wear Alert" -> alias(term, "Test sound", "прочность", "звук", "износ", "оповещение", "предупреждение", "durability", "low durability", "chime", "alarm");
             case "Armor" -> alias(term, "Value", "броня", "броню", "прочность", "durability");
-            case "Hands" -> alias(term, "Scale", "рука", "руки", "масштаб", "hand size");
             case "Zoom" -> alias(term, "Strength", "зум", "приближение");
             case "Hitboxes" -> alias(term, "Player line width", "контуры", "хитбоксы");
             case "Hit Distance" -> alias(term, "Position & size", "дистанция", "дальность", "расстояние", "удар");
@@ -192,13 +193,14 @@ final class MenuCatalog {
         return null;
     }
 
-    private static Match option(Module module, DropdownSetting d, int i) {
-        String name = d.options()[i];
-        return new Match(d.label() + " · " + name, module.name().equals(ANIMATIONS)
-                ? "animation/preset/" + name : "setting/" + d.label() + "/" + i);
+    private static Match option(DropdownSetting d, int i) {
+        int index = Math.clamp(i, 0, d.options().length - 1);
+        return new Match(Words.text(d.label()) + " · " + Words.text(d.options()[index]),
+                "setting/" + d.label() + "/" + index);
     }
 
     static String label(Module module) {
+        if ("Appearance".equals(module.name())) return com.club.ui.Words.ru()?"Оформление":"Appearance";
         var id = ModuleId.fromKey(module.name());
         return id == null ? module.name() : id.label;
     }
@@ -221,19 +223,27 @@ final class MenuCatalog {
 
     static boolean direct(Module module) { return layout(module) == Layout.DIRECT; }
 
+    /** Positive settings use hundredth steps. Format just the significant decimals for the list. */
+    static String multiplier(float value, boolean russian) {
+        int scaled = Math.round(value * 100);
+        int part = scaled % 100;
+        if (part == 0) return scaled / 100 + "×";
+        String suffix = part % 10 == 0 ? Integer.toString(part / 10) : (part < 10 ? "0" : "") + part;
+        return scaled / 100 + (russian ? "," : ".") + suffix + "×";
+    }
+
     static String summary(Module module) {
         var config = ClubConfig.get();
         return switch (module.name()) {
-            case ANIMATIONS -> module.enabled()
-                    ? AnimationType.fromName(config.animations.type).label() + " · "
-                    + String.format(Locale.ROOT, Words.ru() ? "скорость %.2f×" : "%.2f× speed", config.animations.speed)
-                    : "Vanilla swing";
             case "Armor" -> Words.text(config.hud.armorPercent ? "Percent" : "Count") + " · "
                     + Words.text(ArmorLayout.fromIndex(config.hud.armorLayout) == ArmorLayout.LINE ? "Row" : "Column");
+            case "Hands" -> Words.ru() ? "2D · размер, положение и угол" : "2D · size, offset and angle";
+            case "Animations" -> {
+                var swing = com.club.modules.itemview.Strike.named(config.strikes.style);
+                yield (Words.ru() ? swing.ru : swing.en) + " · " + multiplier(config.strikes.amplitude, Words.ru());
+            }
             case "FPS" -> "Frame rate on your HUD";
             case "Fullbright" -> keyName(module) == null ? "Maximum brightness" : Words.text("Toggle key") + " · " + keyName(module);
-            case "Hands" -> String.format(Locale.ROOT, Words.ru() ? "Левая %.2f× · Правая %.2f×" : "Left %.2f× · Right %.2f×",
-                    config.hands.leftHand.scale, config.hands.rightHand.scale);
             case "Hit Outline" -> "White outline · 10 s";
             case "Hit Distance" -> "Last attempt · up to 1.5 s";
             case "Hitboxes" -> "Debug outlines · F3+B";
@@ -246,10 +256,11 @@ final class MenuCatalog {
             case "Settings Transfer" -> "Copy or import your profile";
             case "Sprint Indicator" -> !config.toggleSprint.enabled ? "Requires Toggle Sprint"
                     : MenuContent.notice("Toggle Sprint") != null ? "Idle · vanilla sprint toggle" : "Automatic sprint status";
-            case "Status Effects" -> config.hud.potionHorizontal ? "Row" : "Column";
+            case "Status Effects" -> (Words.ru() ? "Раскладка · " : "Layout · ")
+                    + Words.text(config.hud.potionHorizontal ? "Row" : "Column");
             case "Target Info" -> "Target HP · rounded up";
             case "Zoom" -> keyName(module) == null ? "Hold key not set"
-                    : String.format(Locale.ROOT, Words.ru() ? "%s× · удерживать %s" : "%s× · Hold %s", config.zoom.factor, keyName(module));
+                    : multiplier(config.zoom.factor, Words.ru()) + (Words.ru() ? " · удерживать " : " · Hold ") + keyName(module);
             case "Wear Alert" -> "Armor and held items · 10%";
             case "Low Shield" -> "Lower while blocking";
             case "Small Totem" -> "Reduce the animation";

@@ -148,6 +148,7 @@ public class ClubClient implements ClientModInitializer {
                     @Override public Identifier getFabricId() { return Identifier.of("club", "pixel_icons"); }
                     @Override public void reload(ResourceManager manager) {
                         PixelIcons.reload();
+                        com.club.ui.hud.HudText.invalidate();
                         com.club.modules.particles.ParticleCatalog.invalidate();
                     }
                 });

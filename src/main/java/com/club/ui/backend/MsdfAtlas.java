@@ -53,6 +53,15 @@ public final class MsdfAtlas {
         return load("ui/font/msdf/health", "ui_atlas_health");
     }
 
+    /** Dedicated tabular HUD face. Each RGB channel holds the same signed distance. */
+    static MsdfAtlas loadClover() {
+        return load("ui/font/msdf/clover", "ui_atlas_clover");
+    }
+
+    static MsdfAtlas loadCloverMedium() {
+        return load("ui/font/msdf/clover-medium", "ui_atlas_clover_medium");
+    }
+
     /** Loads the Stage-11 icon atlas (same JSON/PNG format; glyphs mapped to PUA code points). */
     public static MsdfAtlas loadIcons() {
         return load("ui/icon/msdf/icons", "ui_atlas_icons");

@@ -12,7 +12,7 @@ import java.util.function.Consumer;
 
 public final class UiShaders {
     private UiShaders() {}
-    public static ShaderProgram SDF, SDF_BATCH, TEXT, ICON;
+    public static ShaderProgram SDF, SDF_BATCH, TEXT, ICON, GLASS;
 
     /**
      * Vertex format of the BATCHED shape shader: the per-shape parameters that used to be uniforms
@@ -43,7 +43,7 @@ public final class UiShaders {
             //
             // The MODERN path is unaffected: on success the load callbacks re-assign all four inside this
             // same synchronous loadPrograms() call, before a single frame is drawn.
-            SDF = SDF_BATCH = TEXT = ICON = null;
+            SDF = SDF_BATCH = TEXT = ICON = GLASS = null;
 
             // Not short-circuited: every program is attempted, so one failure reports the rest too, and the
             // outcome does not depend on the order of these lines.
@@ -53,6 +53,7 @@ public final class UiShaders {
             // Deliberately NOT part of the LEGACY decision — a missing icon program has its own, narrower
             // fallback to the per-sprite DrawContext path. See iconReady().
             load(ctx, "ui_icon", VertexFormats.POSITION_TEXTURE_COLOR, p -> ICON = p);
+            load(ctx, "ui_glass", SHAPE_FORMAT, p -> GLASS = p);
 
             // Mirrors ready(): those three are what MODERN cannot draw without.
             if (!(sdf && batch && text)) {

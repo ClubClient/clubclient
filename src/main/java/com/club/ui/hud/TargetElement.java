@@ -41,7 +41,7 @@ public final class TargetElement extends HudElement {
         var entity = com.club.hud.TargetHud.current();
         label = !live ? HealthLabel.of(12, 20) : entity == null ? null : HealthLabel.of(entity.getHealth(), entity.getMaxHealth());
         float width = label == null ? 0 : Ui.text().width(Integer.toString(label.value()), Weight.HEALTH, FONT);
-        return new int[]{Math.max(20, (int) Math.ceil(width) + 4), 14};
+        return new int[]{Math.max(20, (int) Math.ceil(width / 2) * 2 + 4), 14};
     }
     @Override public void paint(UiContext ctx, MinecraftClient mc, float ox, float oy, float s, boolean live) {
         if (label != null) drawHealth(ctx, label, ox + w * .5f, oy + h * .5f, s, alpha);

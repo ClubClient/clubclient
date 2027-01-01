@@ -60,8 +60,7 @@ public final class HudManager {
 
     public static boolean canReplaceFire() {
         var client = MinecraftClient.getInstance();
-        return !failed && client.player != null && (client.options.hudHidden
-                || drawsHud(client) && CANVAS.hasBurnIndicator());
+        return !failed && client.player != null && client.options.getPerspective().isFirstPerson();
     }
 
     public static boolean replacesVanillaEffects() {

@@ -25,6 +25,18 @@ class EffectLayoutTest {
         assertEquals(0, row.col(row.capacity()));
         assertTrue(row.across() * row.cellW() * 2 <= 864);
     }
+    @Test void menuExamplesStraddleTheLiveWarningThreshold() {
+        assertEquals("0:08", EffectsElement.NORMAL_EXAMPLE);
+        assertEquals("0:07", EffectsElement.WARNING_EXAMPLE);
+        assertEquals(EffectsElement.NORMAL_EXAMPLE, EffectsElement.time(141));
+        assertEquals(EffectsElement.WARNING_EXAMPLE, EffectsElement.time(140));
+        assertFalse(EffectsElement.urgent(141));
+        assertTrue(EffectsElement.urgent(140));
+        assertTrue(EffectsElement.urgent(1));
+        assertFalse(EffectsElement.urgent(0));
+        assertFalse(EffectsElement.urgent(-1));
+    }
+
     @Test void timersStayReadableUntilExpiration() {
         assertEquals("0:01", EffectsElement.time(1));
         assertEquals("0:01", EffectsElement.time(20));

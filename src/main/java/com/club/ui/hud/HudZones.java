@@ -72,7 +72,6 @@ final class HudZones {
         float scale = ClubCanvas.scale(mc);
         float x = element.xLeft() * scale, y = element.yTop() * scale;
         float right = x + element.width() * scale, bottom = y + element.height() * scale;
-        if (mc.options.playerListKey.isPressed() && x < w * .85 && right > w * .15 && y < h * .58) return true;
         if (hud.club$title() > 0 && y < h / 2f + 32 && bottom > h / 2f - 42) return true;
         return hud.club$overlay() > 0 && y < h - 54 && bottom > h - 76 && x < w / 2f + 120 && right > w / 2f - 120;
     }

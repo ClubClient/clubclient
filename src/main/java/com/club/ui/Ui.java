@@ -11,6 +11,8 @@ public final class Ui {
     /** Call once at client init (registers shaders). No-op where the shader path is not built — see
      *  {@link Backends}. */
     public static void init() {
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING.register(
+                client -> com.club.ui.backend.GlassBackdrop.release());
         //? if <1.21.5 {
         com.club.ui.backend.UiShaders.register();
         //?}

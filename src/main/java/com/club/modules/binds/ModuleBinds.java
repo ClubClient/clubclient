@@ -37,10 +37,8 @@ public final class ModuleBinds {
      * would plausibly flip it MID-FIGHT, without opening a menu — "она нужна только для функций, которые
      * вероятно будут переключать во время боя".
      *
-     * <p>A "Toggle key" row on all thirteen cards was clutter for its own sake. Nobody rebinds their hands
-     * mid-duel, picks a new swing animation between hits, or hot-keys the HUD editor. Two modules survive
-     * that test, and Zoom has a HOLD key (see {@link HoldKeys}) — which is not a toggle
-     * at all: the key IS the feature.
+     * <p>Only the two toggles below support quick switching. Zoom has a separate hold key
+     * managed by {@link HoldKeys}.
      *
      * <p><b>This set is also the READ gate, not just the door.</b> {@link #init} registers only these, so a
      * bind left in an old config for a module that no longer has a row is INERT — it cannot fire. That is not

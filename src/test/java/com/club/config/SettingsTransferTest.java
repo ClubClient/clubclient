@@ -80,6 +80,33 @@ class SettingsTransferTest {
         }
     }
 
+    @Test void cloverControlsSurviveOlderFullAndPartialImports() {
+        var current = new ClubConfig();
+        assertEquals(0, current.hud.cloverTint);
+        assertEquals(69, current.hud.cloverOpacity);
+        var older = new com.google.gson.Gson().toJsonTree(current).getAsJsonObject();
+        older.getAsJsonObject("hud").remove("cloverTint");
+        older.getAsJsonObject("hud").remove("cloverOpacity");
+        current.hud.cloverTint = 2;
+        current.hud.cloverOpacity = 72;
+        for (boolean replace : new boolean[]{true, false}) {
+            var imported = ClubConfig.prepareTransfer(older.toString(), current, replace);
+            assertTrue(imported.complete());
+            assertEquals(2, imported.settings().hud.cloverTint);
+            assertEquals(72, imported.settings().hud.cloverOpacity);
+        }
+        var partial = ClubConfig.prepareTransfer("""
+                {"hud":{"cloverTint":1,"cloverOpacity":104}}
+                """, current, false);
+        assertEquals(1, partial.settings().hud.cloverTint);
+        assertEquals(95, partial.settings().hud.cloverOpacity);
+        var invalid = ClubConfig.prepareTransfer("""
+                {"hud":{"cloverTint":8,"cloverOpacity":-1}}
+                """, current, false);
+        assertEquals(0, invalid.settings().hud.cloverTint);
+        assertEquals(50, invalid.settings().hud.cloverOpacity);
+    }
+
     @Test void profileReviewNamesHudStyles() {
         var old = ClubConfig.prepareTransfer("{\"version\":17,\"hud\":{\"style\":1}}").settings();
         var next = ClubConfig.prepareTransfer("{\"version\":17,\"hud\":{\"style\":2}}");
@@ -139,13 +166,12 @@ class SettingsTransferTest {
 
     @Test void invalidModuleSettingsAreUsableBeforeSavingOrPreviewing() {
         String source = """
-                {"version":17, "animations":{"type":"missing"}, "screenStretch":{"preset":null},
+                {"version":17, "screenStretch":{"preset":null},
                  "hitboxes":{"colorA":-99,"colorB":9999,"lineWidth":"NaN"},
                  "zoom":{"factor":"NaN","smoothness":"NaN"},"perf":{"backgroundFps":900}}
                 """;
         assertThrows(JsonParseException.class, () -> ClubConfig.prepareTransfer(source));
         ClubConfig cfg = ClubConfig.decode(source, false).settings();
-        assertEquals("CLASSIC", cfg.animations.type);
         assertEquals("AUTO", cfg.screenStretch.preset);
         assertEquals(1f, cfg.hitboxes.lineWidth);
         assertEquals(com.club.combat.HitboxColors.ACCENT, cfg.hitboxes.colorA);
@@ -153,6 +179,43 @@ class SettingsTransferTest {
         assertEquals(4f, cfg.zoom.factor);
         assertEquals(.5f, cfg.zoom.smoothness);
         assertEquals(60, cfg.perf.backgroundFps);
+    }
+
+    @Test void oldHandProfileLoadsAndTransfersWithOnlySupportedSettings() {
+        var gson = new com.google.gson.Gson();
+        var profile = gson.toJsonTree(new ClubConfig()).getAsJsonObject();
+        profile.add("animations", com.google.gson.JsonParser.parseString("{\"enabled\":true,\"type\":\"VAULT\"}"));
+        var keys = profile.getAsJsonObject("moduleBinds");
+        keys.addProperty("Animations", "key.keyboard.r");
+        keys.addProperty("Hands", "key.keyboard.h");
+        keys.addProperty("Fullbright", "key.keyboard.f");
+        var hud = profile.getAsJsonObject("hud");
+        hud.remove("cloverTints");
+        hud.remove("cloverOpacities");
+        hud.addProperty("armorX", 37);
+        hud.addProperty("cloverOpacity", 78);
+        var hands = new com.google.gson.JsonObject();
+        profile.add("hands", hands);
+        hands.addProperty("enabled", true);
+        for (String id : new String[]{"rightHand", "leftHand"}) {
+            var side = new com.google.gson.JsonObject();
+            hands.add(id, side);
+            side.addProperty("scale", .5f);
+            side.addProperty("offsetX", .37f);
+            side.addProperty("offsetY", -.55f);
+            side.addProperty("offsetZ", -.53f);
+        }
+        String json = profile.toString();
+        for (var transfer : java.util.List.of(ClubConfig.decode(json, false),
+                ClubConfig.prepareTransfer(json, new ClubConfig(), false),
+                ClubConfig.prepareTransfer(json, new ClubConfig(), true))) {
+            var cfg = transfer.settings();
+            assertFalse(gson.toJsonTree(cfg).getAsJsonObject().has("animations"));
+            assertEquals(java.util.Map.of("Fullbright", "key.keyboard.f"), cfg.moduleBinds);
+            assertEquals(37, cfg.hud.armorX);
+            assertEquals(78, cfg.hud.opacityFor("effects"));
+            assertFalse(gson.toJsonTree(cfg).getAsJsonObject().has("hands"));
+        }
     }
 
     @Test void retainedSettingsSurviveTheFreelookRemoval() {
@@ -182,9 +245,7 @@ class SettingsTransferTest {
                  "hands":{"enabled":false,"scale":1.25,"offsetY":0.1,"rightHand":{"scale":1.6}},
                  "hud":{"armorX":24,"scale":1.3,"info":false,"targetScale":1.7}}
                 """).settings();
-        assertFalse(cfg.hands.enabled);
-        assertEquals(1.6f, cfg.hands.rightHand.scale);
-        assertEquals(0.1f, cfg.hands.rightHand.offsetY);
+        assertFalse(new com.google.gson.Gson().toJsonTree(cfg).getAsJsonObject().has("hands"));
         assertEquals(24, cfg.hud.armorX);
         assertEquals(1.3f, cfg.hud.armorScale);
         assertEquals(1.7f, cfg.hud.targetScale);
@@ -306,5 +367,30 @@ class SettingsTransferTest {
         Files.writeString(temporary.resolve("club-backups"), "Block creation of the backup directory");
         assertThrows(IOException.class, () -> SettingsFiles.replaceWithBackup(settings, "{}"));
         assertEquals(original, Files.readString(settings));
+    }
+
+    @Test void importingOneAxisKeepsTheOtherReferenceAndItsSize() {
+        var current = new ClubConfig();
+        current.hud.space = 1;
+        current.hud.armorX = 656;
+        current.hud.armorY = 500;
+        current.hud.origins.putAll(java.util.Map.of(
+                "armor",960,"armorW",256,"armorY",540,"armorH",25,"effects",-960));
+        var transfer = ClubConfig.prepareTransfer("""
+                {"version":17,"hud":{"armorX":365,"space":1,"origins":{
+                "armor":-800,"armorW":70,"armorY":-450,"armorH":92,"effects":720}}}
+                """,current,false);
+        var next = transfer.settings().hud;
+        assertEquals(365, next.armorX);
+        assertEquals(500, next.armorY);
+        assertEquals(java.util.Map.of("armor",-800,"armorW",70,
+                "armorY",540,"armorH",25,"effects",-960), next.origins);
+        assertEquals(960, current.hud.origins.get("armor"));
+        var old = ClubConfig.prepareTransfer("""
+                {"version":17,"hud":{"armorY":-1,"space":1}}
+                """,current,false).settings().hud;
+        assertFalse(old.origins.containsKey("armorY"));
+        assertFalse(old.origins.containsKey("armorH"));
+        assertEquals(256,old.origins.get("armorW"));
     }
 }

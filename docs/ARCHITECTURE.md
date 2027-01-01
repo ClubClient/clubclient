@@ -7,8 +7,8 @@
 ## 1. Что это за проект
 
 **Club** — клиентский utility-мод для Minecraft на **Fabric**, **Java 21**. Пакет `com.club`, версия
-`0.1.6` (`gradle.properties`). Меню открывается на **Right Shift**.
-«Премиальный» first-person клиент: кастомные анимации/позиционирование рук, screen-stretch, зум/фрилук/
+`0.1.8` (`gradle.properties`). Меню открывается на **Right Shift**.
+«Премиальный» first-person клиент: настройка предметов в руках, screen-stretch, зум/фрилук/
 фуллбрайт, стильный HUD на собственном холсте, перенос предметов жестами (Item Scroll).
 
 **Четыре версии Minecraft: 1.21.1, 1.21.6, 1.21.8, 1.21.11** — один исходник, ноды Stonecutter в
@@ -102,8 +102,7 @@ com.club
 │                                     + HudSpace (разовый перенос старых позиций в холст) + PixelMath
 ├── modules/
 │   ├── ModuleNotices               — реестр «почему модуль стоит»: строку регистрирует САМ модуль
-│   ├── animations/                 — AnimationType / Pose / AnimationModule  → ANIMATIONS.md
-│   ├── hands/HandsModule           — масштаб/смещение рук
+│   ├── hands/HandsModule           — масштаб и смещение предметов в руках
 │   ├── screenstretch/              — ScreenStretchModule / StretchPreset (дефолт AUTO — см. migrate v8)
 │   ├── zoom/ZoomModule             — hold-зум (eased FOV-делитель, колесо, персист на отпускание,
 │   │                                 sensitivityScale: обзор замедляется по tan-отношению полу-FOV)
@@ -190,7 +189,7 @@ msdf_text, icon), `assets/club/lang/{en_us,ru_ru}.json`, `assets/club/icon.png`,
 - `sanitize()` чинит null-подобъекты ДО `migrate()`. Новая секция обязана попасть и туда: `itemScroll`
   разыменовывается на каждом клике в контейнере, `perf` — при сборке карточки; `"itemScroll": null`
   из руки был бы NPE в горячем пути, а не «дефолт не тот».
-- Секции: `hands`, `animations`, `zoom`, `toggleSprint`, `freelook`, `screenStretch`, `moduleBinds`,
+- Секции: `hands`, `zoom`, `toggleSprint`, `freelook`, `screenStretch`, `moduleBinds`,
   `itemScroll`, `perf`, `hud`, флаги `noHurtCam/noFireOverlay/noBobbing/fullbright`.
 
 ## 6. Миксины — и правило, которое надо знать ДО первого
@@ -237,8 +236,7 @@ msdf_text, icon), `assets/club/lang/{en_us,ru_ru}.json`, `assets/club/icon.png`,
 
 | Миксин | Что делает |
 |---|---|
-| `MixinHeldItemRenderer` | руки + кастомная анимация удара (**минное поле**, см. §8) |
-| `MixinLivingEntity` | масштаб длительности свинга (`speed`) |
+| `MixinHeldItemRenderer` | положение предмета в каждой руке и понижение щита (см. §8) |
 | `MixinGameRenderer` | NoHurtCam / NoBobbing / screen-stretch проекция / zoom `getFov` / сброс lightmap-scope раз в кадр |
 | `MixinInGameHud` | скрыть ванильный оверлей эффектов — **только пока наш реально рисуется** (Stage 62) |
 | `MixinInGameOverlayRenderer` | NoFireOverlay |
@@ -280,14 +278,10 @@ msdf_text, icon), `assets/club/lang/{en_us,ru_ru}.json`, `assets/club/icon.png`,
 
 ## 8. Совместимость с другими модами (известные ограничения)
 
-- **`MixinHeldItemRenderer`** (анимации рук) перехватывает и пере-применяет свинг по рукам —
-  почти наверняка конфликтует с другими модами анимаций от первого лица (First Person Model,
-  Better Combat, аналогичные «hand/viewmodel» моды). Graceful-disable плагина миксинов нет:
-  при жалобе на «двойную/сломанную анимацию» первым делом проверяй соседей по этому миксину.
-  Это **сознательная противоположность** Item Scroll, у которого инъекций нет вообще.
-- **`MixinGameRenderer`** (No Hurt Cam / No Bobbing / Screen Stretch) — модифицирует projection;
-  моды камеры/шейдеры могут пересекаться. Screen Stretch с чёрными полосами намеренно кроет
-  ванильный чат/хотбар в полосах (см. ANIMATIONS.md §7).
+- **`MixinHeldItemRenderer`** применяет настройки к предмету, который Minecraft рисует сейчас.
+  Моды с собственным отрисовщиком от первого лица могут заменить этот путь или добавить свою трансформацию.
+  Проверяйте пустой слот, две руки, карту, щит и смену слота по [инструкции](HANDS.md).
+- **`MixinGameRenderer`** меняет проекцию для Screen Stretch. Моды камеры и шейдеры могут менять её повторно.
 - **Sodium** — владеет рендером мира. Мы с ним не соревнуемся: культинга сущностей у нас **нет**
   (был, показал −22% и **удалён** — стирал фантомов в открытом небе). BE-культинг переживает Sodium,
   потому что тот меняет итерацию, но зовёт тот же диспетчер.
@@ -325,7 +319,7 @@ Particles/Block Entities, которые им пользовались, вшит
 | Область | Доки | Ключевые файлы |
 |--------|------|----------------|
 | Внешний вид (меню, цвет, шрифты, контролы) | [UI-V2-MENU.md](UI-V2-MENU.md) (философия — [DESIGN.md](DESIGN.md)) | `ui/theme/Tokens`, `ui/menu/*`, `ui/component/widget/*` |
-| Анимации рук + твики вида | [ANIMATIONS.md](ANIMATIONS.md) | `modules/animations/*`, `mixin/MixinHeldItemRenderer`, `mixin/MixinGameRenderer` |
+| Настройка предметов | [HANDS.md](HANDS.md) | `modules/hands/HandsModule`, `mixin/MixinHeldItemRenderer` |
 | HUD и их настройки | [HUD-LANGUAGE.md](HUD-LANGUAGE.md) | `ui/hud/*`, `hud/PixelIcons`, `hud/HudSpace`, `ClubConfig.Hud` |
 | Item Scroll (жесты, композиция кликов) | [ITEMSCROLL.md](ITEMSCROLL.md) | `modules/itemscroll/*`, `mixin/MixinHandledScreenAccessor` |
 | Правила сервера (Club отходит в сторону) | [спека](superpowers/specs/2026-07-16-server-policy-design.md) | `policy/*`, гейты в `modules/itemscroll/*` |

@@ -17,7 +17,15 @@ public final class ArmorReadout {
     }
 
     public static int color(int percent) {
-        if (percent < 0 || percent >= 60) return ClubSurfaces.TEXT;
-        return percent < 25 ? LOW : WARN;
+        return color(percent, ClubSurfaces.TEXT, WARN, LOW);
+    }
+
+    static int cloverColor(int percent) {
+        return color(percent, HudPaint.READING, 0xFFFFD189, 0xFFFF929C);
+    }
+
+    private static int color(int percent, int normal, int warning, int low) {
+        if (percent < 0 || percent >= 60) return normal;
+        return percent < 25 ? low : warning;
     }
 }

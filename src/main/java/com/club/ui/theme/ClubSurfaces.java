@@ -19,6 +19,56 @@ public final class ClubSurfaces {
     public static final int HOVER = 0xFF4A3039;
 
     private ClubSurfaces() {}
+    public static boolean constellation() { return com.club.config.ClubConfig.get().constellation; }
+    public static int menuAccent(){return constellation()?0xFFAA93D7:MENU_ACCENT;}
+
+    /** The screen captures its background before drawing any dimming or shadows. */
+    public static void menuPanel(UiRenderer r, float x, float y, float w, float h) {
+        menuPanel(r,x,y,w,h,constellation()?1:0);
+    }
+
+    public static void menuPanel(UiRenderer r, float x,float y,float w,float h,float sky) {
+        var cfg=com.club.config.ClubConfig.get();
+        if(!cfg.menuLite) {
+            r.shadow(x,y,w,h,10,0,5,15,0x36050812);
+            r.shadow(x,y,w,h,10,0,1,3.5f,0x27070810);
+        }
+        // Keep text legible over detailed blocks when the world stays in focus.
+        int top=Color.lerp(0xD0191C27,0xD824243D,sky);
+        int bottom=Color.lerp(0xBA131521,0xAC1A1B30,sky);
+        if(!cfg.blurMenu()){
+            top=Color.withAlpha(top,0xF2);
+            bottom=Color.withAlpha(bottom,0xEC);
+        }
+        r.gradient(x,y,w,h,10,top,bottom,Axis.VERTICAL);
+        if(!cfg.menuLite && sky<1 && r.isResolutionIndependent())
+            r.gradient(x,y,w,h,10,Color.scaleAlpha(0x167F7C9C,1-sky),0x007F7C9C,Axis.CORNER);
+        glassEdge(r,x,y,w,h,10,.5f,1-.15f*sky);
+    }
+
+    public static void glassEdge(UiRenderer r, float x, float y, float w, float h,
+                                 float radius, float stroke, float alpha) {
+        float line = r.isResolutionIndependent() ? stroke : Math.max(1f, stroke);
+        r.border(x, y, w, h, radius, line, Color.scaleAlpha(0x1BFAFAFF, alpha));
+        if (w > radius * 2 && r.isResolutionIndependent()) {
+            r.rect(x + radius, y, w - radius * 2, stroke, Color.scaleAlpha(0x19FFFFFF, alpha));
+        }
+    }
+
+    public static void menuWell(UiRenderer r, float x, float y, float w, float h, float radius) {
+        r.gradient(x, y, w, h, radius, 0x800B0D18, 0x6410131E, Axis.VERTICAL);
+        r.border(x, y, w, h, radius, .5f, 0x16ECEEFF);
+    }
+
+    public static void menuPopover(UiRenderer r,float x,float y,float w,float h,float sky) {
+        boolean lite=com.club.config.ClubConfig.get().menuLite;
+        if(!lite) r.shadow(x,y,w,h,7,0,4,12,0x80050812);
+        r.gradient(x,y,w,h,7,Color.lerp(0xFF303344,0xFD34334C,sky),
+                Color.lerp(0xFF20232F,0xFD232338,sky),Axis.VERTICAL);
+        if(!lite && sky<1 && r.isResolutionIndependent())
+            r.gradient(x,y,w,h,7,Color.scaleAlpha(0x17FF9FC4,1-sky),0x00FF9FC4,Axis.CORNER);
+        glassEdge(r,x,y,w,h,7,.5f,1-.12f*sky);
+    }
 
     public static void panel(UiRenderer r, float x, float y, float w, float h, float radius, boolean menuStyle) {
         r.shadow(x, y, w, h, radius, 0, 3, 8, 0x54140910);
@@ -54,17 +104,14 @@ public final class ClubSurfaces {
 
     public static void menuSlider(UiRenderer r, float x, float y, float width, float fraction, float height,
                                   float thumbWidth, int fill, boolean enabled) {
-        drawSlider(r, x, y, width, fraction, height, thumbWidth, thumbWidth + 1, fill, enabled, 0xFF907985);
-    }
-
-    public static void offsetSlider(UiRenderer r, float x, float y, float width, float fraction) {
-        float mid = x + width * .5f, point = x + width * fraction;
-        r.roundedRect(x, y - 1.4f, width, 2.8f, 1.4f, 0xFF907985);
-        r.rect(mid - .38f, y - 3.2f, .76f, 6.4f, MUTED);
-        if (Math.abs(point - mid) > .01f)
-            r.roundedRect(Math.min(mid, point), y - 1.4f, Math.abs(point - mid), 2.8f, 1.4f, ACCENT);
-        r.roundedRect(point - 4.15f, y - 4.65f, 8.3f, 9.3f, 3.2f, 0xFF231820);
-        r.roundedRect(point - 3.5f, y - 4, 7, 8, 2.7f, TEXT);
+        float progress = Math.clamp(fraction, 0f, 1f);
+        float cx = x + width * progress;
+        float radius = thumbWidth * .5f;
+        r.roundedRect(x, y - height / 2, width, height, height / 2, enabled ? 0xFF494E61 : 0xFF343744);
+        if (progress > 0) r.gradient(x, y - height / 2, width * progress, height, height / 2,
+                Color.lerp(fill, 0xFFB9749D, .28f), fill, Axis.HORIZONTAL);
+        r.circle(cx, y + .55f, radius + .8f, 0x760B0E18);
+        r.circle(cx, y, radius, enabled ? 0xFFFFF9FC : 0xFF9095A4);
     }
 
     private static void drawSlider(UiRenderer r, float x, float y, float width, float fraction, float height,

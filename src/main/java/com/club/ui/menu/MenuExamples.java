@@ -7,9 +7,7 @@ import com.club.compat.Mtx;
 import com.club.config.ClubConfig;
 import com.club.hud.HitDistanceTracker;
 import com.club.hud.TargetHud;
-import com.club.modules.animations.AnimationType;
 import com.club.modules.binds.HoldKeys;
-import com.club.modules.hands.HandsModule;
 import com.club.modules.saturation.FoodHelper;
 import com.club.modules.saturation.FoodGlyph;
 import com.club.modules.saturation.SaturationRender;
@@ -32,13 +30,13 @@ import java.util.Locale;
 import java.util.List;
 
 import static com.club.ui.menu.ClubMenuScreen.*;
-import static com.club.ui.text.Weight.*;
+import static com.club.ui.menu.MenuType.*;
 
 /** In-menu examples. Test inputs only change the example, and all tuning is read from the live module. */
 final class MenuExamples {
     private static final String SCENE_ID = "sample/scene";
-    private static final Identifier SNOW = Identifier.of("club", "ui/swing-snow.png");
-    private static final int GRID = 0xFF493743, INK = 0xFF221A21;
+    private static final Identifier SNOW = Identifier.of("club", "ui/zoom-snow.png");
+    private static final int GRID = 0xFF484E62, INK = 0xFF191A26;
     private static final ItemStack[] FOODS = {
             new ItemStack(Items.APPLE), new ItemStack(Items.COOKED_BEEF), new ItemStack(Items.CARROT)
     };
@@ -50,16 +48,14 @@ final class MenuExamples {
     private static final ItemStack TOTEM = new ItemStack(Items.TOTEM_OF_UNDYING);
 
     private final com.club.ui.hud.EffectsElement timerPreview = new com.club.ui.hud.EffectsElement();
-    private final SwingPreview hands = new SwingPreview("hands-preview-frame");
     private final UiContextImpl ui = new UiContextImpl();
     private String moduleName = "";
     private long began;
     private boolean alternate, held, background, previewed;
     private float zoomFrom, scrubbed;
-    private int food, handTab;
+    private int food;
 
     void select(Module module) {
-        close();
         moduleName = module == null ? "" : module.name();
         began = 0;
         alternate = held = background = previewed = false;
@@ -67,14 +63,11 @@ final class MenuExamples {
         food = 0;
         if ("No Hurt Cam".equals(moduleName)) scrubbed = .5f;
         if ("Hitboxes".equals(moduleName)) alternate = true;
-        handTab = 0;
     }
-
-    void close() { hands.close(); }
 
     boolean available() {
         return switch (moduleName) {
-            case "Hands", "Zoom", "Screen Stretch", "Hitboxes", "Status Effects", "Target Info",
+            case "Zoom", "Screen Stretch", "Hitboxes", "Status Effects", "Target Info",
                     "Toggle Sprint", "Saturation", "Shulker Tooltip", "No Hurt Cam",
                     "Small Totem", "Low Shield", "Background FPS" -> true;
             default -> false;
@@ -91,16 +84,14 @@ final class MenuExamples {
         };
     }
 
-    void build(MenuList list, Box area, boolean compact, int selectedHand) {
-        handTab = selectedHand;
-        float height = compact ? compactHeight() : "Hands".equals(moduleName) ? Math.min(203, area.h() - 55) : Math.clamp(area.w() * .49f, 104, 143);
+    void build(MenuList list, Box area, boolean compact) {
+        float height = compact ? compactHeight() : Math.clamp(area.w() * .49f, 104, 143);
         Box scene = new Box(area.x(), area.y() + 21, area.w(), height);
         list.add(null, new Box(area.x(), area.y(), area.w(), 19),
-                (box, hover, focus) -> text(fit(title(), MEDIUM, 10.1f, box.w() - 10), box.x() + 5, box.cy(), MEDIUM, 10.1f, TEXT), null);
+                (box, hover, focus) -> text(fit(title(), BODY, 10.1f, box.w() - 10), box.x() + 5, box.cy(), BODY, 10.1f, TEXT), null);
         list.add(SCENE_ID, scene, (box, hover, focus) -> paintScene(box), null);
         Box actions = new Box(area.x(), scene.bottom() + 6, area.w(), 22);
         switch (moduleName) {
-            case "Hands" -> button(list, actions, "sample/bare", alternate ? "Show held item" : "Show empty hand", () -> alternate = !alternate);
             case "Zoom" -> button(list, actions, "sample/hold", "Hold to try zoom",
                     HoldKeys.boundKey("Zoom") == null ? null : () -> {
                         zoomFrom = zoomAmount();
@@ -141,8 +132,8 @@ final class MenuExamples {
                 var track = new Box(test.right() + 6, actions.y(), actions.right() - test.right() - 75, actions.h());
                 list.add("sample/phase", track, (b, h, f) -> {
                     ClubSurfaces.menuSlider(Ui.renderer(), b.x() + 5, b.cy(),
-                            b.w() - 10, phase(.8f), 3, 7, ACCENT, true);
-                    right(Math.round(phase(.8f) * 800) + " / 800 ms", b.right() + 67, b.cy(), MEDIUM, 8.8f, MUTED);
+                            b.w() - 10, phase(.8f), 3, 7, ClubMenuScreen.menuAccent(), true);
+                    right(Math.round(phase(.8f) * 800) + " / 800 ms", b.right() + 67, b.cy(), BODY, 8.8f, MUTED);
                 }, null,
                         x -> scrub((x - 5) / (track.w() - 10)), delta -> scrub(phase(.8f) + .025f * delta));
             }
@@ -155,7 +146,6 @@ final class MenuExamples {
 
     private String title() {
         return switch (moduleName) {
-            case "Hands" -> "First person · maps keep their original pose";
             case "Zoom" -> "Viewfinder";
             case "Screen Stretch" -> "Window and picture";
             case "Hitboxes" -> "Compare outlines";
@@ -199,7 +189,7 @@ final class MenuExamples {
     boolean previewingPlayer() { return alternate; }
 
     private void paintScene(Box b) {
-        ClubSurfaces.well(Ui.renderer(), b.x(), b.y(), b.w(), b.h(), 5);
+        ClubSurfaces.menuWell(Ui.renderer(), b.x(), b.y(), b.w(), b.h(), 5);
         switch (moduleName) {
             case "Screen Stretch" -> stretch(b);
             case "Hitboxes" -> hitboxes(b);
@@ -226,7 +216,7 @@ final class MenuExamples {
         boolean matches = Math.abs(real / view - 1) < .001f;
         Box picture = outer;
         r.gradient(picture.x(), picture.y(), picture.w(), picture.h(), 2, 0xFF68546A, 0xFF433247, com.club.ui.Axis.VERTICAL);
-        r.border(picture.x(), picture.y(), picture.w(), picture.h(), 2, .75f, ACCENT);
+        r.border(picture.x(), picture.y(), picture.w(), picture.h(), 2, .75f, ClubMenuScreen.menuAccent());
         float distortion = real / view;
         float ry = Math.min(picture.h() * .29f, picture.w() / (5.6f * distortion));
         float rx = ry * distortion;
@@ -240,7 +230,7 @@ final class MenuExamples {
         center(preset.isAuto() ? String.format(Locale.ROOT, Words.ru() ? "Авто · окно %.2f:1" : "Auto · window %.2f:1", real)
                 : preset.label() + " · " + Words.text(!cfg.enabled ? "Off" : matches ? "Window ratio"
                         : "Stretched picture"),
-                b.cx(), b.bottom() - 12, MEDIUM, 9.5f, TEXT);
+                b.cx(), b.bottom() - 12, BODY, 9.5f, TEXT);
     }
 
     private static Box centeredRatio(float x, float y, float width, float height, float aspect) {
@@ -256,11 +246,11 @@ final class MenuExamples {
         float y = b.cy() - 3;
         wire(b.x() + b.w() * .25f, y, side, shade, alternate ? h.lineWidth : 1f, false);
         wire(b.x() + b.w() * .75f, y, side, shade, alternate ? h.lineWidth : 1f, true);
-        center("Full lines", b.x() + b.w() * .25f, b.bottom() - 26, MEDIUM, 9, TEXT);
-        center("Clean lines", b.x() + b.w() * .75f, b.bottom() - 26, MEDIUM, 9, TEXT);
-        checkMark(b.x() + b.w() * (h.cleanLines ? .75f : .25f) - 31, b.bottom() - 26, ACCENT);
+        center("Full lines", b.x() + b.w() * .25f, b.bottom() - 26, BODY, 9, TEXT);
+        center("Clean lines", b.x() + b.w() * .75f, b.bottom() - 26, BODY, 9, TEXT);
+        checkMark(b.x() + b.w() * (h.cleanLines ? .75f : .25f) - 31, b.bottom() - 26, ClubMenuScreen.menuAccent());
         center(h.enabled ? "F3+B shows the outlines in game" : "Turn on, then use F3+B in game",
-                b.cx(), b.bottom() - 11, REGULAR, 8.3f, MUTED);
+                b.cx(), b.bottom() - 11, BODY, 8.3f, MUTED);
     }
 
     private static void wire(float x, float y, float w, int shade, float thickness, boolean clean) {
@@ -284,13 +274,13 @@ final class MenuExamples {
     private void effects(Box b) {
         long elapsed = began == 0 ? 0 : (System.nanoTime() - began) / 1_000_000_000L;
         if (!timerPreview.previewTimers(ui, b.cx(), b.cy(), b.w() - 12, b.h() - 12, elapsed))
-            center("No active effects", b.cx(), b.cy(), REGULAR, 9, MUTED);
+            center("No active effects", b.cx(), b.cy(), BODY, 9, MUTED);
     }
 
     private void target(Box b) {
         var target = TargetHud.current();
         if (target == null && !alternate) {
-            center("No target", b.cx(), b.cy(), MEDIUM, 10, MUTED);
+            center("No target", b.cx(), b.cy(), BODY, 10, MUTED);
             return;
         }
         float max = alternate ? 20 : target.getMaxHealth();
@@ -304,10 +294,10 @@ final class MenuExamples {
         var mc = MinecraftClient.getInstance();
         text(Words.ru() ? "Спринт · " + (mc.options.getSprintToggled().getValue() ? "переключение" : "удержание")
                 : "In game · Sprint " + (mc.options.getSprintToggled().getValue() ? "Toggle" : "Hold"),
-                b.x() + 8, b.y() + 12, MEDIUM, 9, TEXT);
+                b.x() + 8, b.y() + 12, BODY, 9, TEXT);
         String state = !ClubConfig.get().toggleSprint.enabled ? "Module is off"
                 : alternate ? "Example: idle in Toggle" : "Example: auto sprint";
-        text(state, b.x() + 8, b.y() + 29, REGULAR, 9, MUTED);
+        text(state, b.x() + 8, b.y() + 29, BODY, 9, MUTED);
     }
 
     private void food(Box b) {
@@ -316,8 +306,8 @@ final class MenuExamples {
         float sat = player == null ? 3f : player.getHungerManager().getSaturationLevel();
         int after = Math.min(20, now + FoodHelper.nutrition(FOODS[food]));
         var r = Ui.renderer();
-        text(now + " → " + after + " / 20", b.x() + 8, b.y() + 11, MEDIUM, 9.5f, TEXT);
-        right("+" + (after - now) + (Words.ru() ? " к сытости" : " hunger"), b.right() - 8, b.y() + 11, SEMIBOLD, 9.5f, ACCENT);
+        text(now + " → " + after + " / 20", b.x() + 8, b.y() + 11, BODY, 9.5f, TEXT);
+        right("+" + (after - now) + (Words.ru() ? " к сытости" : " hunger"), b.right() - 8, b.y() + 11, TITLE, 9.5f, ClubMenuScreen.menuAccent());
         float pair = Math.min(18, (b.w() - 14) / 10);
         float pixel = pair / 10;
         float reserve = Math.min(after, sat + FoodHelper.saturationIncrement(FOODS[food]));
@@ -328,13 +318,13 @@ final class MenuExamples {
                     SaturationRender.reserveWidth(sat, i), SaturationRender.reserveWidth(reserve, i), 138);
         }
         text(String.format(Locale.ROOT, "Saturation %.1f → %.1f", sat,
-                reserve), b.x() + 8, b.y() + 50, REGULAR, 9, MUTED);
+                reserve), b.x() + 8, b.y() + 50, BODY, 9, MUTED);
     }
 
     private void shulker(Box b) {
         boolean visible = ClubConfig.get().shulkerTooltip;
         text(!visible ? "Contents preview is off" : alternate ? "No visible contents" : "Shulker contents", b.x() + 9, b.y() + 12,
-                MEDIUM, 9, TEXT);
+                BODY, 9, TEXT);
     }
 
     private void hurt(Box b) {
@@ -351,10 +341,10 @@ final class MenuExamples {
                     x - half + d * 2 * half, y - guide + d * 2 * guide, .65f, LOW_TONE);
         }
         float dy = (float) (Math.tan(Math.toRadians(angle)) * half);
-        r.line(x - half, y - dy, x + half, y + dy, 1.2f, ACCENT);
+        r.line(x - half, y - dy, x + half, y + dy, 1.2f, ClubMenuScreen.menuAccent());
         crosshair(x, y, TEXT);
         center(String.format(Locale.ROOT, Words.ru() ? "Камера %.1f° · в игре %.1f°" : "Camera %.1f° · Vanilla example %.1f°", angle, vanilla),
-                b.cx(), b.bottom() - 12, MEDIUM, 9, MUTED);
+                b.cx(), b.bottom() - 12, BODY, 9, MUTED);
     }
 
     private void builtIn(Box b) {
@@ -362,10 +352,10 @@ final class MenuExamples {
         crosshair(x, y, MUTED);
         if ("Small Totem".equals(moduleName)) {
             Ui.renderer().border(x - 16, y - 16, 32, 32, 4, .55f, GRID);
-            center(ClubConfig.get().smallTotem ? "Smaller and above the crosshair" : "Original size", x, b.bottom() - 10, REGULAR, 8.5f, MUTED);
+            center(ClubConfig.get().smallTotem ? "Smaller and above the crosshair" : "Original size", x, b.bottom() - 10, BODY, 8.5f, MUTED);
         } else {
             Ui.renderer().border(x + 18, y - 13, 28, 29, 4, .55f, GRID);
-            center(held ? (ClubConfig.get().lowShield ? "Blocking · lowered" : "Blocking") : "Resting", x, b.bottom() - 10, REGULAR, 8.5f, MUTED);
+            center(held ? (ClubConfig.get().lowShield ? "Blocking · lowered" : "Blocking") : "Resting", x, b.bottom() - 10, BODY, 8.5f, MUTED);
         }
     }
 
@@ -376,9 +366,9 @@ final class MenuExamples {
         int cap = p.throttleWhenUnfocused ? Math.min(game, p.backgroundFps) : game;
         boolean capReached = background && phase(.5f) >= 1;
         int now = capReached ? cap : game;
-        text(Words.ru() ? "Лимит " + now + " FPS" : now + " FPS limit", b.x() + 10, b.y() + 14, SEMIBOLD, 13, TEXT);
+        text(Words.ru() ? "Лимит " + now + " FPS" : now + " FPS limit", b.x() + 10, b.y() + 14, TITLE, 13, TEXT);
         right(background ? capReached ? "Background" : "First 500 ms" : "In game",
-                b.right() - 10, b.y() + 14, MEDIUM, 9, MUTED);
+                b.right() - 10, b.y() + 14, BODY, 9, MUTED);
         float x = b.x() + 10, w = (b.w() - 20) / 4, top = b.y() + 34, bottom = b.bottom() - 28;
         float y = top + (bottom - top) * (1 - cap / (float) Math.max(1, game));
         String[] phases = {"Game", "500 ms", "Background", "Return"};
@@ -388,35 +378,63 @@ final class MenuExamples {
             r.rect(from, top, .55f, bottom - top + 8, GRID);
             boolean selected = i == (!background ? 0 : capReached ? 2 : 1);
             r.line(from, i == 2 ? y : top, from + w, i == 2 ? y : top, selected ? 1.5f : .85f,
-                    selected ? ACCENT : MUTED);
-            center(phases[i], from + w / 2, bottom + 12, MEDIUM, 8.4f, selected ? TEXT : MUTED);
+                    selected ? ClubMenuScreen.menuAccent() : MUTED);
+            center(phases[i], from + w / 2, bottom + 12, BODY, 8.4f, selected ? TEXT : MUTED);
         }
-        r.line(x + 2 * w, top, x + 2 * w, y, 1, ACCENT);
-        r.line(x + 3 * w, y, x + 3 * w, top, 1, ACCENT);
+        r.line(x + 2 * w, top, x + 2 * w, y, 1, ClubMenuScreen.menuAccent());
+        r.line(x + 3 * w, y, x + 3 * w, top, 1, ClubMenuScreen.menuAccent());
     }
 
-    private static final int LOW_TONE = 0xFF867582;
+    private static final int LOW_TONE = 0xFF9097A9;
+
+    void buildFlames(MenuList list, Box b, Module module) {
+        // State and explanation share a single hit target, with no second panel inside the popover.
+        list.add("details/enabled", new Box(b.x(), b.y() + 2, b.w(), 37), (row, hover, focus) -> {
+            boolean hidden = module.enabled();
+            float left = row.x() + 3, cy = row.y() + 11;
+            text(fit(hidden ? "First-person flames hidden" : "First-person flames visible", TITLE, 10.5f, row.w() - 38),
+                    left, cy, TITLE, 10.5f, TEXT);
+            MenuCards.paintSwitch(list, "details/enabled", new Box(row.right() - 32, row.y(), 32, 22), hidden, hover || focus);
+            String note = hidden ? "No separate burning alert." : "Flames appear at the edges of the screen.";
+            text(fit(note, BODY, 9.2f, row.w() - 6), left, row.y() + 25, BODY, 9.2f, MUTED);
+        }, () -> module.setEnabled(!module.enabled()));
+
+        list.add("inline/action", new Box(b.x() + 3, b.y() + 42, b.w() - 3, 23), (box, hover, focus) -> {
+            var r = Ui.renderer();
+            float hot = list.motion.hover("inline/action", hover || focus);
+            r.roundedRect(box.x(), box.y(), box.w(), box.h(), 5,
+                    com.club.ui.Color.lerp(0x22FF9FBE, 0x3EFF9FBE, hot));
+            r.border(box.x(), box.y(), box.w(), box.h(), 5, .5f,
+                    com.club.ui.Color.lerp(0x33FFACC7, 0x88FFACC7, hot));
+            float elapsed = previewed ? phase(2.4f) : 1;
+            if (elapsed < 1) {
+                boolean original = elapsed < .45f;
+                text(original ? "Vanilla" : "Current", box.x() + 10, box.cy(), BODY, 9.5f, TEXT);
+                paintCameraTest(box, original || !module.enabled());
+            } else {
+                center("Preview flames", box.cx(), box.cy(), TITLE, 9.5f, 0xFFFFCCDD);
+            }
+        }, this::start);
+    }
 
     void buildInline(MenuList list, Box b, Module module) {
         list.add(null, new Box(b.x(), b.y(), b.w(), 44), (rect, hover, focus) -> {
-            ClubSurfaces.well(Ui.renderer(), rect.x(), rect.y(), rect.w(), rect.h(), 5);
+            ClubSurfaces.menuWell(Ui.renderer(), rect.x(), rect.y(), rect.w(), rect.h(), 5);
             if ("No Bobbing".equals(moduleName)) {
                 boolean bob = MinecraftClient.getInstance().options.getBobView().getValue();
                 float phase = previewed ? phase(.75f) : 1;
                 cameraLine(rect, bob ? "Vanilla" : "Game off", rect.cy() - 10, bob, phase, MUTED);
-                cameraLine(rect, "Current", rect.cy() + 10, bob && !module.enabled(), phase, ACCENT);
+                cameraLine(rect, "Current", rect.cy() + 10, bob && !module.enabled(), phase, ClubMenuScreen.menuAccent());
                 return;
             }
-            text(labelForInline(module), rect.x() + 9, rect.cy() - 7, SEMIBOLD, 10, TEXT);
+            text(labelForInline(module), rect.x() + 9, rect.cy() - 7, TITLE, 10, TEXT);
             String detail = "Hit Distance".equals(moduleName) ? "Local attack · nearest edge · 1.5 s" : MenuCatalog.summary(module);
-            text(fit(detail, REGULAR, 8.5f, rect.w() - 18), rect.x() + 9, rect.cy() + 8, REGULAR, 8.5f, MUTED);
-            if ("No Fire Overlay".equals(moduleName)) paintCameraTest(rect);
+            text(fit(detail, BODY, 8.5f, rect.w() - 18), rect.x() + 9, rect.cy() + 8, BODY, 8.5f, MUTED);
         }, null);
         Runnable command = module.settings().isEmpty() ? this::start
                 : ((MenuContent.ActionSetting) module.settings().getFirst()).action();
         String label = switch (moduleName) {
             case "No Bobbing" -> previewed ? "Replay step" : "Test a step";
-            case "No Fire Overlay" -> "Test burning";
             default -> "Position & size";
         };
         button(list, new Box(b.cx() - 58, b.y() + 49, 116, 22), "inline/action", label, command);
@@ -432,13 +450,12 @@ final class MenuExamples {
                     ? "Idle · waiting for Club Toggle Sprint" : mc.player.isSprinting() ? "Sprinting" : "Auto sprint";
             case "No Bobbing" -> !mc.options.getBobView().getValue() ? "View Bobbing off in Minecraft"
                     : module.enabled() ? "Steady · Club" : "Camera bobs";
-            case "No Fire Overlay" -> module.enabled() ? "First-person flames hidden" : "First-person flames visible";
             default -> module.name();
         };
     }
 
     private static void cameraLine(Box b, String name, float y, boolean moving, float phase, int color) {
-        text(name, b.x() + 8, y, MEDIUM, 8.7f, MUTED);
+        text(name, b.x() + 8, y, BODY, 8.7f, MUTED);
         float left = b.x() + 49, width = b.w() - 60;
         var r = Ui.renderer();
         float last = y;
@@ -452,14 +469,12 @@ final class MenuExamples {
                 y + (moving ? (float) Math.sin(phase * Math.TAU * 1.5) * 5 : 0), 2.4f, TEXT);
     }
 
-    private void paintCameraTest(Box b) {
-        if (!previewed || b.w() < 175) return;
-        float x = b.right() - 30, y = b.cy() - 2;
+    private void paintCameraTest(Box b, boolean showFlames) {
+        float x = b.right() - 30, y = b.cy() - 3;
         crosshair(x, y - 3, MUTED);
-        if (ClubConfig.get().noFireOverlay) center("Burning", x, y + 10, MEDIUM, 8, 0xFFFFB477);
-        else
+        if (showFlames)
             for (int i = 0; i < 5; i++)
-                Ui.renderer().roundedRect(x - 22 + i * 8, y + 5 - (i % 2) * 2, 6, 8 + (i % 2) * 2, 2, 0xFFE59B66);
+                Ui.renderer().roundedRect(x - 19 + i * 8, y + 5 - (i % 2) * 2, 6, 6 + (i % 2) * 2, 2, 0xFFE59B66);
     }
 
     void paintItems(DrawContext context, MenuList list, float scale) {
@@ -468,20 +483,6 @@ final class MenuExamples {
         var bounds = list.bounds();
         if (scene.y() < bounds.y() || scene.bottom() > bounds.bottom()) return;
         switch (moduleName) {
-            case "Hands" -> {
-                boolean right = handTab == 0, on = HandsModule.enabled();
-                var view = centeredRatio(scene.cx(), scene.cy() - 7, scene.w() - 8, scene.h() - 22,
-                        com.club.modules.screenstretch.ScreenStretchModule.windowAspect());
-                hands.paint(context, view,
-                        new SwingPreview.Sample(AnimationType.VANILLA, 0, 1, !right, on ? HandsModule.scale(right) : 1,
-                                on ? HandsModule.offsetX(right) : 0, on ? HandsModule.offsetY(right) : 0,
-                                on ? HandsModule.offsetZ(right) : 0, alternate));
-                crosshair(scene.cx(), scene.cy() - 7, ACCENT);
-                text(Words.text(right ? "Right" : "Left") + " · " + Words.text(alternate ? "Empty" : "Item")
-                                + " · " + Words.text(ClubConfig.get().screenStretch.enabled
-                                ? StretchPreset.fromName(ClubConfig.get().screenStretch.preset).label() : "Auto"), scene.x() + 8, scene.bottom() - 9,
-                        REGULAR, 9.2f, MUTED);
-            }
             case "Zoom" -> {
                 float magnification = com.club.modules.zoom.ZoomModule.divisorFor(ClubConfig.get().zoom.factor, zoomAmount());
                 paintViewfinder(context, scene, magnification);
@@ -531,7 +532,7 @@ final class MenuExamples {
         crosshair(b.cx(), b.cy() - 7, TEXT);
         center(String.format(Locale.ROOT, "%.2f× · %s", factor,
                 Words.text(HoldKeys.boundKey("Zoom") == null ? "Assign a hold key" : held ? "Release to return" : "Normal view")),
-                b.cx(), b.bottom() - 9, MEDIUM, 9, MUTED);
+                b.cx(), b.bottom() - 9, BODY, 9, MUTED);
     }
 
     private static void drawItem(DrawContext context, ItemStack stack, float x, float y, float scale) {
@@ -549,7 +550,7 @@ final class MenuExamples {
     }
 
     private static void button(MenuList list, Box b, String id, String label, boolean selected, Runnable action) {
-        float w = Math.min(b.w() - 6, Math.max(50, Ui.text().width(Words.text(label), MEDIUM, 9) + 22));
+        float w = Math.min(b.w() - 6, Math.max(50, Ui.text().width(Words.text(label), BODY, 9) + 22));
         Box target = new Box(b.cx() - w / 2 - 2, b.y(), w + 4, b.h());
         list.add(id, target, (rect, hover, focus) -> {
             var r = Ui.renderer();
@@ -557,11 +558,11 @@ final class MenuExamples {
             float h = Math.min(rect.h() - 3, 18);
             float x = rect.cx() - w / 2, y = rect.cy() - h / 2;
             if (action != null) {
-                int fill = com.club.ui.Color.lerp(selected ? 0xFF583947 : 0xFF3B2A34, HOVER, hot);
-                r.roundedRect(x, y, w, h, h / 2, fill);
-                if (selected || focus) r.border(x, y, w, h, h / 2, .65f, ACCENT);
+                int fill = com.club.ui.Color.lerp(selected ? ClubMenuScreen.menuSelection() : FIELD, ClubMenuScreen.menuHover(), hot);
+                r.roundedRect(x, y, w, h, 5, fill);
+                if (selected || focus) r.border(x, y, w, h, 5, .65f, ClubMenuScreen.menuAccent());
             }
-            center(fit(Words.text(label), MEDIUM, 9, w - 8), rect.cx(), rect.cy(), MEDIUM, 9, action == null ? MUTED : TEXT);
+            center(fit(Words.text(label), BODY, 9, w - 8), rect.cx(), rect.cy(), BODY, 9, action == null ? MUTED : TEXT);
         }, action);
     }
 

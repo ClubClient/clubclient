@@ -32,7 +32,6 @@ public final class HudCanvas extends Container {
     public Runnable onSelectionChanged = () -> {};
 
     private HudElement selected, pressed;
-    private int[] burning;
     private int grabX, grabY;
     private boolean moved;
     private int guideX = HudSnap.NO_GUIDE, guideY = HudSnap.NO_GUIDE;
@@ -56,7 +55,7 @@ public final class HudCanvas extends Container {
         this.selectOnPress = selectOnPress;
     }
 
-    public HudCanvas add(HudElement e) { if (editor) e.setForceSample(true); elements.add(e); addChild(e); return this; }
+    public HudCanvas add(HudElement e) { elements.add(e); addChild(e); return this; }
     public void setScreen(int w, int h) { this.screenW = w; this.screenH = h; }
     public void setGridSnap(boolean on) { this.gridSnap = on; }
     public boolean gridSnap() { return gridSnap; }
@@ -75,11 +74,10 @@ public final class HudCanvas extends Container {
     public int guideY() { return guideY; }
 
     private final List<HudElement> placed = new ArrayList<>();
+    private HudElement statusFps, statusSprint;
     private int[][] exclusions = new int[16][];
     private int count;
     private static final java.util.Set<String> failed = new java.util.HashSet<>();
-
-    public boolean hasBurnIndicator() { return burning != null; }
 
     public static boolean failed(String id) { return failed.contains(id); }
 
@@ -93,38 +91,35 @@ public final class HudCanvas extends Container {
                     + " disabled after a display error. See latest.log."), false);
     }
 
-    private void saveOrigin(HudElement element, int x, int w) {
+    private void saveOrigin(HudElement element, int x, int y, int w, int h) {
         if (!selectOnPress) return;
         var origins = ClubConfig.get().hud.origins;
-        int mid = x + w / 2;
-        if (mid < screenW / 3) origins.remove(element.id);
-        else origins.put(element.id, mid > screenW * 2 / 3 ? screenW : -screenW);
+        saveAxis(origins, element.id, element.id + "W", x, w, screenW);
+        saveAxis(origins, element.id + "Y", element.id + "H", y, h, screenH);
+    }
+
+    private static void saveAxis(Map<String,Integer> map, String key, String sizeKey, int start, int size, int screen) {
+        int mid = start + size / 2;
+        if (mid < screen / 3) {
+            map.remove(key);
+            map.remove(sizeKey);
+        } else {
+            map.put(key, mid > screen * 2 / 3 ? screen : -screen);
+            map.put(sizeKey, size);
+        }
     }
 
     /** Prepare the same geometry for rendering, mouse picking and keyboard nudges. */
     public void layoutFromConfig(MinecraftClient mc, boolean vanillaHudVisible) {
         placed.clear();
+        statusFps = statusSprint = null;
         List<HudZones.Zone> zones = vanillaHudVisible ? HudZones.collect(mc) : List.of();
         if (editor) editorZones = zones;
         count = reserved.length + zones.size();
         if (exclusions.length < count + elements.size()) exclusions = new int[count + elements.size()][];
         int i = 0;
-        int reticle = -1;
         for (HudZones.Zone zone : zones) {
-            if (zone.name().equals("Crosshair")) reticle = i;
             exclusions[i++] = zone.bounds();
-        }
-        burning = null;
-        if (!editor && vanillaHudVisible && mc != null && mc.player != null && mc.player.isOnFire()
-                && ClubConfig.get().noFireOverlay && mc.options.getPerspective().isFirstPerson()) {
-            int x = screenW / 2 + Math.round(99 / com.club.ui.ClubCanvas.scale(mc));
-            int[] p = HudSnap.nearestFree(x, screenH - 28, 54, 18, screenW, screenH, HudSnap.MARGIN, exclusions, i);
-            if (p != null) {
-                burning = new int[]{p[0], p[1], 54, 18};
-                if (exclusions.length <= count + elements.size()) exclusions = java.util.Arrays.copyOf(exclusions, count + elements.size() + 1);
-                exclusions[i++] = burning;
-                count++;
-            }
         }
         for (int[] rect : reserved) exclusions[i++] = rect;
         // Disabled samples get the leftover space, never displacing a live widget.
@@ -133,31 +128,46 @@ public final class HudCanvas extends Container {
             try {
                 if (editor && element.cfgEnabled() != (pass == 0)) continue;
                 if (!editor && (!element.cfgEnabled() || !element.hasContent(mc))) { element.hidden(); continue; }
-                int[] box = element.box(mc);
-                boolean centered = element instanceof TargetElement && element.cfgX() < 0 && element.cfgY() < 0 && reticle >= 0;
-                int[] held = centered ? exclusions[reticle] : null;
-                if (centered) exclusions[reticle] = exclusions[count - 1];
-                int[] position;
-                try {
-                    position = HudSnap.nearestFree(box[0], box[1], box[2], box[3], screenW, screenH,
-                            HudSnap.MARGIN, exclusions, centered ? count - 1 : count);
-                } finally { if (centered) exclusions[reticle] = held; }
-                // Chat can occupy most of the lower half. Keep a transient hit readout near its anchor.
-                if (!editor && element instanceof HitDistanceElement && position != null
-                        && mc.currentScreen instanceof net.minecraft.client.gui.screen.ChatScreen
-                        && (Math.abs(position[0] - box[0]) > screenW / 6 || Math.abs(position[1] - box[1]) > screenH / 6))
-                    position = null;
-                if (position == null) {
-                    element.hidden();
-                    if (editor) element.layout(0, 0, 0, 0);
-                    continue;
+                if (editor) {
+                    element.setForceSample(false);
+                    element.setForceSample(!element.hasContent(mc));
                 }
-                int x = position[0], y = position[1];
+                int[] box = element.box(mc);
+                // Only auto positions avoid vanilla controls. Authored layout never reflows
+                // another widget, even while a timer disappears or an editor panel is open.
+                int x = HudSnap.clampAxisInset(box[0], box[2], screenW, HudSnap.MARGIN);
+                int y = HudSnap.clampAxisInset(box[1], box[3], screenH, HudSnap.MARGIN);
+                if (element.cfgX() < 0 && element.cfgY() < 0 && !(element instanceof TargetElement)) {
+                    int[] pos = HudSnap.nearestFree(x, y, box[2], box[3], screenW, screenH,
+                            HudSnap.MARGIN, exclusions, zones.size());
+                    if (pos != null) { x = pos[0]; y = pos[1]; }
+                }
                 element.layout(x, y, box[2], box[3]);
-                exclusions[count++] = paddedBounds(element);
                 placed.add(element);
             } catch (RuntimeException error) {
                 disable(element, error, mc);
+            }
+        }
+        // The two hit boxes stay independent, including while editing or dragging one out.
+        var fps = visibleElement("info");
+        var sprint = visibleElement("sprint");
+        if (!(fps instanceof InfoElement) || !(sprint instanceof SprintElement) || !fps.clover()) return;
+        if (CloverLayout.joinStatus(fps, sprint, screenW, placed, exclusions, count)) {
+            statusFps = fps;
+            statusSprint = sprint;
+        } else if (sprint.cfgX() < 0 && sprint.cfgY() < 0 && fps.cfgEnabled()) {
+            // Dragging FPS out of the strip can land it on the standalone sprint position.
+            int x = (int) sprint.xLeft(), y = (int) sprint.yTop();
+            int w = (int) sprint.width(), h = (int) sprint.height();
+            if (fps.xLeft() < x + w && fps.xLeft() + fps.width() > x
+                    && fps.yTop() < y + h && fps.yTop() + fps.height() > y) {
+                int n = count;
+                for (var widget : placed) {
+                    if (widget != sprint && widget.cfgEnabled()) exclusions[n++] = paddedBounds(widget);
+                }
+                int[] pos = HudSnap.nearestFree(CloverLayout.CORNER, CloverLayout.CORNER, w, h,
+                        screenW, screenH, HudSnap.MARGIN, exclusions, n);
+                if (pos != null) sprint.layout(pos[0], pos[1], w, h);
             }
         }
     }
@@ -187,8 +197,9 @@ public final class HudCanvas extends Container {
         for (int i = elements.size() - 1; i >= 0; i--) {              // top-most first
             HudElement e = elements.get(i);
             if (e.width() <= 0 || e.height() <= 0) continue;
-            if (mx >= e.xLeft() - 4 && mx <= e.xLeft() + e.width() + 4
-             && my >= e.yTop()  - 4 && my <= e.yTop()  + e.height() + 4) return e;
+            int extra = selectOnPress ? 0 : 4;
+            if (mx >= e.xLeft() - extra && mx < e.xLeft() + e.width() + extra
+             && my >= e.yTop() - extra && my < e.yTop() + e.height() + extra) return e;
         }
         return null;
     }
@@ -233,7 +244,7 @@ public final class HudCanvas extends Container {
         if (ny != desiredY) gy = HudSnap.NO_GUIDE;
         guideX = gx; guideY = gy;
         guideHold = (gx != HudSnap.NO_GUIDE || gy != HudSnap.NO_GUIDE) ? now + GUIDE_HOLD : 0f;
-        e.cfgX(nx); e.cfgY(ny); saveOrigin(e, nx, w);
+        e.cfgX(nx); e.cfgY(ny); saveOrigin(e, nx, ny, w, h);
         e.layout(nx, ny, w, h);
         return new int[]{nx - ox, ny - oy};
     }
@@ -297,7 +308,7 @@ public final class HudCanvas extends Container {
         if (ny != desiredY) guideY = HudSnap.NO_GUIDE;
 
         if (nx != (int) pressed.xLeft() || ny != (int) pressed.yTop()) moved = true;
-        if (moved) { pressed.cfgX(nx); pressed.cfgY(ny); saveOrigin(pressed, nx, w); }
+        if (moved) { pressed.cfgX(nx); pressed.cfgY(ny); saveOrigin(pressed, nx, ny, w, h); }
         pressed.layout(nx, ny, w, h);            // keep bounds in sync for continued hit-test
         return true;
     }
@@ -352,24 +363,26 @@ public final class HudCanvas extends Container {
             for (int gy = 0; gy <= screenH; gy += GRID_STEP) r.rect(0, gy, screenW, 1, gc);
         }
         float now = ctx.time();
-        if (burning != null) {
-            float bx = burning[0], by = burning[1];
-            r.roundedRect(bx, by, 54, 18, 5, 0xED301D24);
-            r.circle(bx + 8, by + 9, 2.2f, 0xFFFF974F);
-            ctx.text().draw(com.club.ui.Words.text("Burning"), bx + 14, by + 3,
-                    com.club.ui.text.TextStyle.of(com.club.ui.text.Weight.SEMIBOLD, 9.5f, 0xFFFFC38D));
-        }
         // nudge guides expire after their hold (a drag owns the guide state while pressed)
         if (editor && guideHold > 0f && now >= guideHold && pressed == null) {
             guideX = guideY = HudSnap.NO_GUIDE;
             guideHold = 0f;
         }
+        boolean statusPainted = false;
         for (HudElement element : placed) {
             try {
-                element.alpha = editor ? (element.cfgEnabled() ? 1f : .52f) : element.appearance(now);
                 com.club.modules.perf.DrawBoxes.current = element.getClass().getSimpleName();
-                if (!editor && HudZones.obscured(MinecraftClient.getInstance(), element)) element.alpha *= .32f;
-                element.render(ctx);
+                if (element == statusFps || element == statusSprint) {
+                    if (!statusPainted) {
+                        renderStatusSurface(ctx, now);
+                        statusPainted = true;
+                    }
+                    element.renderReading(ctx);
+                } else {
+                    element.alpha = editor ? (element.cfgEnabled() ? 1f : .52f) : element.appearance(now);
+                    if (!editor && HudZones.obscured(MinecraftClient.getInstance(), element)) element.alpha *= .32f;
+                    element.render(ctx);
+                }
             } catch (RuntimeException error) {
                 disable(element, error, MinecraftClient.getInstance());
             }
@@ -404,23 +417,25 @@ public final class HudCanvas extends Container {
         if (gya > 0.001f && lastGuideY != HudSnap.NO_GUIDE) r.rect(0, lastGuideY, screenW, 1, Color.scaleAlpha(g, gya));
     }
 
-    /** A padded outline around an element. Every element gets the SAME {@code pad} of air between its content
-     *  and the frame.
-     *
-     *  <p><b>An element pressed to the edge drops the frame side at that edge (owner: "обводка у трёх сторон
-     *  если худ у края").</b> The box itself is clamped to the {@link HudSnap#MARGIN} frame, but the outline
-     *  sits {@code pad} further out, so at the edge it used to poke PAST the margin line — reading as if the
-     *  HUD spilled over the limit. Clipping the whole frame to the margin box cuts the crossing side away: a
-     *  chip on the left edge shows top/right/bottom flush with the line, the left side gone. A corner element
-     *  drops two sides. Interior elements are untouched — their padded frame lies fully inside the margin box.
-     *
-     *  <p>The old form special-cased any element within MARGIN of an edge and hugged the box; that made the
-     *  Sprint chip read as "$print" when selected (frame on the label). Padding + margin-clip keeps the 4px of
-     *  air everywhere it fits and only removes the side that would cross the line.</p> */
+    private void renderStatusSurface(UiContext ctx, float now) {
+        float alpha = editor ? 1f : statusFps.appearance(now);
+        if (!editor) {
+            // Detaching a running indicator must not restart its entrance fade.
+            statusSprint.appearance(now);
+            MinecraftClient mc = MinecraftClient.getInstance();
+            if (HudZones.obscured(mc, statusFps) || HudZones.obscured(mc, statusSprint)) alpha *= .32f;
+        }
+        statusFps.alpha = statusSprint.alpha = alpha;
+        float y = statusFps.yTop(), height = statusFps.height(), scale = statusFps.effectiveScale();
+        HudPaint.glass(ctx.renderer(), ClubConfig.get().hud, statusFps.id, statusSprint.id,
+                statusFps.xLeft(), y, statusFps.width() + statusSprint.width(), height,
+                statusSprint.xLeft(), scale, alpha, true);
+        HudPaint.separator(ctx, statusSprint.xLeft(), y + height * .5f, scale, alpha);
+    }
+
     private void outline(UiRenderer r, HudElement e, float pad, float thick, int color) {
         float ex = e.xLeft(), ey = e.yTop(), ew = e.width(), eh = e.height();
-        r.pushClip(HudSnap.MARGIN, HudSnap.MARGIN, screenW - 2 * HudSnap.MARGIN, screenH - 2 * HudSnap.MARGIN);
-        r.border(ex - pad, ey - pad, ew + 2 * pad, eh + 2 * pad, Math.min(eh * .5f, 5.5f * e.cfgScale()) + pad, thick, color);
-        r.popClip();
+        float radius = e.clover() ? CloverLayout.RADIUS : 6.5f;
+        r.border(ex, ey, ew, eh, Math.min(Math.min(ew, eh) * .5f, radius * e.effectiveScale()), thick, color);
     }
 }

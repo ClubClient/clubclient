@@ -1,4 +1,4 @@
-# Verifying Club 0.1.7
+# Verifying ClubClient
 
 ## Reproducible build
 
@@ -28,6 +28,13 @@ Create the disposable world first with the matching version's `:runClient` task.
 For an interrupted launch test, use a separate disposable instance with a test journal containing `STARTING 100 -` at `run/config/club_recovery_state`. Run with `-Mode recovery-check`. Require a positive recovery log entry. This check can clear a test journal to schedule a normal startup.
 
 ### Checks before distribution
+
+- Inspect the Clover HUD and menu against snow, sky and a dark interior. Resize the window, change GUI scale and reload resources. Check text contrast and verify that the tinted fallback remains readable if the backdrop is unavailable. The JAR check verifies the fonts and shader resources. Only the game can confirm rendering.
+- Check the 0:08 to 0:07 transition in both effect orientations. Check 0:01, expiration and an infinite effect. Compare the warning with the settings preview. Change FPS from 100 to 99, sprint state, durability and hand without moving the widgets. Repeat with saved positions and after undo.
+- Switch No Fire Overlay on and off in first person. Test F1 and a missing HUD. Check that no separate Burning widget, hit area or saved layout reservation remains.
+- Test both main-arm choices with empty hands, a sword, a second item, a shield, a filled map and food. Compare both skin widths and sleeve settings. Switch slots quickly and inspect the outgoing stack. Repeat with neutral transforms and with scale 0.50, X +0.37, Y −0.55 and Z −0.53 on both sides. Verify single-side reset, explicit copy, undo and restart.
+- Press and release Tab in-world with effects inside and outside the player list area. Compare opacity and tint across touching and separated Clover widgets. Change just one widget, undo and reopen the editor. Repeat after a full restart.
+- Search for Offset X, use Enter to focus and open Hands, then compare Tab and Shift+Tab. Check Esc, saved scroll position and a slider dragged past the panel edge.
 
 - Exercise copy, cancel, merge, explicit replacement, selection by section and review of the latest backup. Try Fullbright on V locally and Toggle Sprint on V in a complete incoming file. Reject duplicates inside one incoming file.
 - Try both states of Low Shield and Small Totem. Check the sound test, a real threshold crossing and an equipment swap. Confirm hit outlines in a permitted test environment with two actual clients, damage attribution, occlusion, no damage and expiry.
@@ -70,3 +77,19 @@ Use a fresh shell for each combination. The active pack must be reported before 
 ## Rollback
 
 Close the test instance. Restore the earlier JAR for that exact Minecraft version. Keep a copy of the active settings, then restore the required pre-import backup or the original profile. To roll back source edits, compare the candidate and saved source snapshot first and preserve unrelated local changes.
+
+
+## Menu regression
+
+After generating runtime data, run the menu probe from the repository root in an isolated directory. Pass a disposable world from the requested Minecraft version. This probe copies it, creates a separate production Fabric instance, changes the copy's settings and plays a quiet test chime. It does ten passes over each catalogue entry, including profile review, cancellation, confirmation and backup. On 1.21.1 it also checks the background frame cap. On 1.21.11 it saves screenshots of both themes and tests lightweight mode. For example, in PowerShell with a disposable world at `build/ClubSmoke` run
+
+```powershell
+.\gradlew.bat --offline -I tools/qa/runtime.gradle clubRuntimeData build
+python tools/qa/menu/launch.py 1.21.11 build/ClubSmoke build/check11
+$env:QA_MODE='restart'
+$env:QA_FROM='check11'
+python tools/qa/menu/launch.py 1.21.11 build/ClubSmoke build/restore11
+Remove-Item Env:QA_MODE, Env:QA_FROM
+```
+
+Check the output directory for `steps.txt` and `release-result.txt`. A sound event confirms delivery to the Minecraft sound manager. It does not measure speaker output.

@@ -54,8 +54,10 @@ record ProfileChange(String group, String label, String before, String after) {
         if (path.startsWith("hud.origins.")) return "HUD / Anchors";
         if (path.startsWith("hud.")) {
             String field = path.substring(4);
+            if (field.startsWith("cloverTints.") || field.startsWith("cloverOpacities."))
+                field = field.substring(field.lastIndexOf('.') + 1);
             if (field.startsWith("armor")) return "HUD / Armor";
-            if (field.startsWith("potion") || field.equals("hideVanillaEffects")) return "HUD / Status Effects";
+            if (field.startsWith("potion") || field.equals("effects") || field.equals("hideVanillaEffects")) return "HUD / Status Effects";
             if (field.startsWith("info")) return "HUD / FPS";
             if (field.startsWith("target")) return "HUD / Target Info";
             if (field.startsWith("sprint")) return "HUD / Sprint Indicator";
@@ -63,13 +65,13 @@ record ProfileChange(String group, String label, String before, String after) {
             return "HUD";
         }
         if (path.startsWith("moduleBinds.")) return "Hotkeys";
-        if (path.startsWith("hands.leftHand.")) return "Hands / Left";
-        if (path.startsWith("hands.rightHand.")) return "Hands / Right";
         if (path.startsWith("perf.")) return "Performance";
         return words(path.split("\\.", 2)[0]);
     }
 
     private static String labelFor(String path) {
+        if (path.startsWith("hud.cloverTints.")) return "HUD tint";
+        if (path.startsWith("hud.cloverOpacities.")) return "Opacity, %";
         if (path.startsWith("hud.origins.")) {
             String id = path.substring("hud.origins.".length());
             return switch (id) {
@@ -81,10 +83,12 @@ record ProfileChange(String group, String label, String before, String after) {
         if (!path.contains(".")) return "Enabled";
         return switch (path) {
             case "hud.armorPercent" -> "Value";
+            case "hud.cloverTint" -> "HUD tint";
+            case "hud.cloverOpacity" -> "Opacity, %";
             case "hud.potionHorizontal", "hud.armorLayout" -> "Layout";
             case "hitboxes.colorA" -> "On player";
             case "hitboxes.colorB" -> "Default";
-            case "animations.type", "screenStretch.preset" -> "Preset";
+            case "screenStretch.preset" -> "Preset";
             case "zoom.factor" -> "Strength";
             default -> {
                 String field = path.substring(path.lastIndexOf('.') + 1);
@@ -102,20 +106,30 @@ record ProfileChange(String group, String label, String before, String after) {
 
     private static String value(String path, JsonElement v) {
         if (path.startsWith("hud.origins.")) {
+            if (path.endsWith("W") || path.endsWith("H"))
+                return v == null || v.isJsonNull() ? "Default" : v.getAsString();
+            if (path.endsWith("Y")) {
+                if (v == null || v.isJsonNull() || v.getAsInt() == 0) return "Top";
+                return (v.getAsInt() < 0 ? "Center · " : "Bottom · ") + Math.abs(v.getAsInt());
+            }
             if (v == null || v.isJsonNull() || v.getAsInt() == 0) return "Left";
             return (v.getAsInt() < 0 ? "Center · " : "Right · ") + Math.abs(v.getAsInt());
         }
         if (v == null || v.isJsonNull()) return path.startsWith("moduleBinds.") ? "Unbound" : "Default";
         if (!v.isJsonPrimitive()) return v.toString();
         String raw = v.getAsString();
+        if (path.startsWith("hud.cloverTints.")) path = "hud.cloverTint";
+        if (path.startsWith("hud.cloverOpacities.")) path = "hud.cloverOpacity";
         return switch (path) {
             case "hud.style" -> switch (v.getAsInt()) { case 1 -> "Air"; case 2 -> "Contrast"; default -> "Clover"; };
+            case "hud.cloverTint" -> switch (v.getAsInt()) { case 1 -> "Plum"; case 2 -> "Cherry"; default -> "Graphite"; };
+            case "hud.cloverOpacity" -> raw + "%";
             case "hud.armorPercent" -> v.getAsBoolean() ? "Percent" : "Count";
             case "hud.potionHorizontal" -> v.getAsBoolean() ? "Row" : "Column";
             case "hud.armorLayout" -> ArmorLayout.fromIndex(v.getAsInt()) == ArmorLayout.LINE ? "Row" : "Column";
             case "hitboxes.colorA", "hitboxes.colorB" -> HitboxColors.NAMES[Math.clamp(v.getAsInt(), 0, HitboxColors.NAMES.length - 1)];
             case "screenStretch.preset" -> raw.equals("AUTO") ? "Auto" : raw.replaceFirst("^R", "").replace('_', ':');
-            case "animations.speed", "animations.amplitude", "zoom.factor", "hitboxes.lineWidth" -> raw + "×";
+            case "zoom.factor", "hitboxes.lineWidth" -> raw + "×";
             case "perf.backgroundFps" -> raw + " FPS";
             default -> v.getAsJsonPrimitive().isBoolean() ? v.getAsBoolean() ? "On" : "Off"
                     : raw.isEmpty() ? "Unbound" : raw.replaceFirst("^key\\.keyboard\\.", "");

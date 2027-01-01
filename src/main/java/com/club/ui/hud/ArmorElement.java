@@ -24,6 +24,13 @@ public final class ArmorElement extends HudElement {
     private final net.minecraft.item.Item[] itemKeys = new net.minecraft.item.Item[4];
     private final net.minecraft.util.Identifier[] textures = new net.minecraft.util.Identifier[4];
     private int count, valueWidth;
+    private final CellLayout cells = new CellLayout(4);
+    private final int[] maximum = new int[4], lastValue = new int[4];
+    private final boolean[] percent = new boolean[4];
+    private static final float NUMBER = CloverLayout.NUMBER, UNIT = CloverLayout.UNIT;
+    private static final float CELL_PAD = 2.25f;
+    static final float CELL_CONTENT = CELL_PAD * 2 + CloverLayout.ICON + CloverLayout.ICON_GAP;
+
 
     public ArmorElement() { super("armor"); }
     @Override public String displayName() { return "Armor"; }
@@ -38,11 +45,13 @@ public final class ArmorElement extends HudElement {
 
     @Override protected int autoX(MinecraftClient mc, int widgetWidth) {
         if (mc == null) return 8;
+        if (clover()) return CloverLayout.farEdge(ClubCanvas.widthI(mc), widgetWidth);
         int offset = Math.round(124 / ClubCanvas.scale(mc));
         return Math.min(ClubCanvas.widthI(mc) - widgetWidth - 8, ClubCanvas.widthI(mc) / 2 + offset);
     }
     @Override protected int autoY(MinecraftClient mc, int widgetHeight) {
         if (mc == null) return 8;
+        if (clover()) return CloverLayout.farEdge(ClubCanvas.heightI(), widgetHeight);
         return ClubCanvas.heightI() - Math.round(32 / ClubCanvas.scale(mc)) - widgetHeight / 2;
     }
 
@@ -64,17 +73,40 @@ public final class ArmorElement extends HudElement {
     private void read(MinecraftClient mc, boolean live) {
         count = valueWidth = 0;
         var settings = h();
+        boolean compact = clover();
+        float digit = compact ? HudText.measure("0", Weight.CLOVER, NUMBER) : 0;
+        float suffix = compact && settings.armorPercent ? HudText.measure("%", Weight.CLOVER_MEDIUM, UNIT) : 0;
         for (int slot = 0; slot < stacks.length; slot++) {
             ItemStack stack = live ? Equip.armor(mc.player, 3 - slot) : Sample.STACKS[slot];
             int max = stack.getMaxDamage(), left = remaining(stack);
             stacks[slot] = ItemStack.EMPTY;
             if (stack.isEmpty()) continue;
             stacks[slot] = stack;
+            boolean asPercent = settings.armorPercent && max > 0;
+            int value = max <= 0 ? -1 : asPercent ? ArmorReadout.percent(left, max) : left;
+            maximum[slot] = max;
+            percent[slot] = asPercent;
+            if (readings[slot] == null || lastValue[slot] != value) {
+                lastValue[slot] = value;
+                readings[slot] = value < 0 ? "-" : Integer.toString(value);
+            }
+            if (compact) {
+                cells.width[count] = cloverWidth(HudText.measure(readings[slot], Weight.CLOVER, NUMBER),
+                        digit, asPercent ? 100 : max, asPercent ? suffix : 0);
+                cells.height[count] = horizontal() ? CloverLayout.HEIGHT : CloverLayout.STEP;
+            } else {
+                valueWidth = Math.max(valueWidth, (int) Math.ceil(HudText.width(readings[slot], Weight.SEMIBOLD, VALUE_SIZE)
+                        + (asPercent ? HudText.measure("%", Weight.SEMIBOLD, VALUE_SIZE) : 0)));
+            }
             count++;
-            String reading = max <= 0 ? "-" : settings.armorPercent ? ArmorReadout.percent(left, max) + "%" : String.valueOf(left);
-            readings[slot] = reading;
-            valueWidth = Math.max(valueWidth, (int) Math.ceil(HudText.width(reading, Weight.SEMIBOLD, VALUE_SIZE)));
         }
+    }
+
+    // Reserve only the digits this item can use. An unbreakable item only needs its dash.
+    static int cloverWidth(float textWidth, float digitWidth, int limit, float percentWidth) {
+        int digits = 0;
+        for (int n = limit; n > 0; n /= 10) digits++;
+        return (int) Math.ceil(CELL_CONTENT + Math.max(textWidth, digits * digitWidth) + percentWidth);
     }
 
     @Override public boolean hasContent(MinecraftClient mc) {
@@ -90,12 +122,20 @@ public final class ArmorElement extends HudElement {
     @Override public int[] contentSize(MinecraftClient mc, boolean live) {
         read(mc, live);
         if (count == 0) return new int[]{0, 0};
+        if (clover()) {
+            cells.pack(count, horizontal(), (ClubCanvas.widthI(mc) - 2*HudSnap.MARGIN) / cfgScale(),
+                    (ClubCanvas.heightI() - 2*HudSnap.MARGIN) / cfgScale(), horizontal() ? 0 : CloverLayout.LIST_PAD,
+                    fromRight(), fromBottom());
+            return new int[]{cells.w, cells.h};
+        }
         return horizontal() ? new int[]{2 * PAD + count * cell() + (count - 1) * BETWEEN, 2 * PAD + ROW}
                 : new int[]{2 * PAD + cell(), 2 * PAD + count * ROW};
     }
 
     @Override public void paint(UiContext ctx, MinecraftClient mc, float ox, float oy, float s, boolean live) {
         if (count == 0) return;
+        if (clover()) { paintClover(ctx, ox, oy, s); return; }
+        float inkAlpha = readingAlpha(ctx);
         boolean horizontal = horizontal();
         float lh = Ui.text().lineHeight(Weight.SEMIBOLD, VALUE_SIZE);
         var p = Tokens.palette();
@@ -112,19 +152,60 @@ public final class ArmorElement extends HudElement {
             x += 4 * s;
             int left = remaining(stack), max = stack.getMaxDamage();
             int state = ArmorReadout.color(ArmorReadout.percent(left, max));
-            float textWidth = HudText.width(readings[slot], Weight.SEMIBOLD, VALUE_SIZE);
-            HudText.draw(ctx, readings[slot], x + (cell() - 8 - textWidth) * s, y + (ROW - lh) / 2f * s,
-                    TextStyle.of(Weight.SEMIBOLD, VALUE_SIZE * s, Color.scaleAlpha(state, alpha))
-                            .effect(HudPaint.readingEffect(s, alpha)), VALUE_SIZE, s);
+            String value = percent[slot] ? readings[slot] + "%" : readings[slot];
+            float textWidth = HudText.width(value, Weight.SEMIBOLD, VALUE_SIZE);
+            HudText.draw(ctx, value, x + (cell() - 8 - textWidth) * s, y + (ROW - lh) / 2f * s,
+                    TextStyle.of(Weight.SEMIBOLD, VALUE_SIZE * s, Color.scaleAlpha(state, inkAlpha))
+                            .effect(HudPaint.readingEffect(s, inkAlpha)), VALUE_SIZE, s);
             float iconY = y + (ROW - ICON) / 2f * s;
             if (itemKeys[slot] != stack.getItem()) {
                 itemKeys[slot] = stack.getItem();
                 textures[slot] = itemTexture(stack);
             }
-            if (!com.club.hud.PixelIcons.draw(textures[slot], x, iconY, ICON * s, 16, alpha))
-                HudPaint.iconLetter(ctx, initial(slot, stack), x, iconY, ICON, s, p.textHi(), alpha);
+            if (!com.club.hud.PixelIcons.draw(textures[slot], x, iconY, ICON * s, 16, inkAlpha))
+                HudPaint.iconLetter(ctx, initial(slot, stack), x, iconY, ICON, s, p.textHi(), inkAlpha);
             i++;
         }
+    }
+
+    private void paintClover(UiContext ctx, float ox, float oy, float s) {
+        float inkAlpha = readingAlpha(ctx);
+        int i = 0;
+        boolean row = horizontal();
+        float percentWidth = HudText.measure("%", Weight.CLOVER_MEDIUM, UNIT);
+        for (int slot = 0; slot < 4; slot++) {
+            var stack = stacks[slot];
+            if (stack.isEmpty()) continue;
+            float left = ox + cells.x[i]*s, center = oy + (cells.y[i] + cells.height[i]*.5f)*s;
+            if (row && cells.x[i] > 0) HudPaint.separator(ctx, left, center, s, alpha);
+            if (itemKeys[slot] != stack.getItem()) {
+                itemKeys[slot] = stack.getItem();
+                textures[slot] = itemTexture(stack);
+            }
+            // Draw the sprite, never the vanilla item overlay (which adds a durability bar).
+            float iconX = left + CELL_PAD * s;
+            float iconY = center - CloverLayout.ICON * .5f * s;
+            if (!com.club.hud.PixelIcons.draw(textures[slot], iconX, iconY, CloverLayout.ICON*s, 16, inkAlpha))
+                HudPaint.iconLetter(ctx, initial(slot, stack), iconX, iconY, CloverLayout.ICON, s, Tokens.palette().textHi(), inkAlpha);
+            int durability = ArmorReadout.percent(remaining(stack), maximum[slot]);
+            int color = Color.scaleAlpha(ArmorReadout.cloverColor(durability), inkAlpha);
+            String number = readings[slot];
+            float ink = HudText.measure(number, Weight.CLOVER, NUMBER);
+            // Centre the reading as a unit, so "8%" never opens up a gap before its suffix.
+            float end = left + numberEnd(cells.width[i], ink, percent[slot] ? percentWidth : 0, row) * s;
+            if (percent[slot]) {
+                ctx.text().draw("%", end, HudText.cloverTop(ctx, center, UNIT, s, Weight.CLOVER_MEDIUM),
+                        TextStyle.of(Weight.CLOVER_MEDIUM, UNIT*s, Color.scaleAlpha(color, .9f)));
+            }
+            ctx.text().draw(number, end - ink * s, HudText.cloverTop(ctx, center, NUMBER, s),
+                    TextStyle.of(Weight.CLOVER, NUMBER*s, color));
+            i++;
+        }
+    }
+
+    static float numberEnd(float cell, float ink, float suffix, boolean row) {
+        float spare = Math.max(0, cell - CELL_CONTENT - suffix - ink);
+        return cell - CELL_PAD - suffix - (row ? .5f * spare : 0);
     }
 
     /** The item's own flat texture — resource packs and modded armor come for free. */

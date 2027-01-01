@@ -11,15 +11,15 @@ public final class DuoPaint {
 
     public static void track(float x, float y, float width, float height, float position) {
         var r = Ui.renderer();
-        r.roundedRect(x, y, width, height, 5, 0xFF14151F);
-        r.roundedRect(x + 2 + position * width / 2, y + 2, width / 2 - 4, height - 4, 4, 0xFF843653);
+        r.roundedRect(x, y, width, height, 5, 0x66090B13);
+        r.roundedRect(x + 2 + position * width / 2, y + 2, width / 2 - 4, height - 4, 4, 0x38FF90B6);
     }
 
     public static void option(String label, float cx, float cy, float width, int color) {
         var r = Ui.renderer();
         String translated = com.club.ui.Words.text(label);
-        float size = Math.min(9.2f, (width - 18) * 9.2f / Ui.text().width(translated, Weight.SEMIBOLD, 9.2f));
-        float left = cx - (Ui.text().width(translated, Weight.SEMIBOLD, size) + 13) / 2;
+        float size = Math.min(9.2f, (width - 18) * 9.2f / Ui.text().width(translated, Weight.CLOVER, 9.2f));
+        float left = cx - (Ui.text().width(translated, Weight.CLOVER, size) + 13) / 2;
         float x = left + 4.5f;
         int ink = Color.scaleAlpha(color, r.currentOpacity());
         if (label.equals("Row") || label.equals("Column")) {
@@ -29,10 +29,11 @@ public final class DuoPaint {
             }
         } else {
             String symbol = label.equals("Percent") ? "%" : "#";
-            Ui.text().draw(symbol, x - Ui.text().width(symbol, Weight.MEDIUM, 10.5f)/2,
-                    cy - Ui.text().lineHeight(Weight.MEDIUM, 10.5f)/2, TextStyle.of(Weight.MEDIUM, 10.5f, ink));
+            Ui.text().draw(symbol, x - Ui.text().width(symbol, Weight.CLOVER_MEDIUM, 10.5f)/2,
+                    cy + .35f * 10.5f - Ui.text().ascent(Weight.CLOVER_MEDIUM, 10.5f),
+                    TextStyle.of(Weight.CLOVER_MEDIUM, 10.5f, ink));
         }
-        Ui.text().draw(translated, left+13, cy - Ui.text().lineHeight(Weight.SEMIBOLD, size)/2,
-                TextStyle.of(Weight.SEMIBOLD, size, ink));
+        Ui.text().draw(translated, left+13, cy + .35f * size - Ui.text().ascent(Weight.CLOVER, size),
+                TextStyle.of(Weight.CLOVER, size, ink));
     }
 }

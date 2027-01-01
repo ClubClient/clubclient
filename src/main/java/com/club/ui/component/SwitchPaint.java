@@ -24,19 +24,29 @@ public final class SwitchPaint {
         text.draw(Words.text(on ? "On" : "Off"), x - 4, cy - text.lineHeight(weight, 8.5f) / 2,
                 TextStyle.of(weight, 8.5f, Color.scaleAlpha(label, r.currentOpacity())).align(Align.RIGHT));
 
-        int fill = Color.lerp(0xFF1D1C24, 0xFF914663, amount);
-        int edge = Color.lerp(0xFF615D69, 0xFFB36A85, amount);
-        r.roundedRect(x, cy - 5, 20, 10, 5, Color.lerp(fill, edge, .20f * hot));
-        r.border(x, cy - 5, 20, 10, 5, .65f, edge);
+        track(r, right, cy, amount, hot, 5, pressed ? 2.8f : 3.2f + .2f * hot);
+    }
 
-        float radius = pressed ? 2.8f : 3.2f + .2f * hot;
-        float stretch = 5 * amount * (1 - amount);
-        float left = x + 5 + 10 * amount - radius - stretch;
+    public static void track(UiRenderer r, float right, float cy, float amount, float hot) {
+        track(r, right, cy, amount, hot, 5.25f, 3.55f + .25f * hot);
+    }
+
+    private static void track(UiRenderer r, float right, float cy, float amount, float hot,
+                              float halfHeight, float radius) {
+        float x = right - 20;
+        int fill = Color.lerp(0xFF363B4D, 0xFFDD86A8, amount);
+        int edge = Color.lerp(0x20D9E1FF, 0x38FFEAF3, amount);
+        r.roundedRect(x, cy - halfHeight, 20, 2 * halfHeight, halfHeight,
+                Color.lerp(fill, 0xFFF7F7FA, .12f * hot));
+        r.border(x, cy - halfHeight, 20, 2 * halfHeight, halfHeight, .5f,
+                Color.lerp(edge, 0x66FFF5FA, hot));
+
+        float stretch = 3 * amount * (1 - amount);
+        float cx = x + halfHeight + (20 - 2 * halfHeight) * amount;
+        float left = cx - radius - stretch;
         float width = 2 * (radius + stretch);
-        if (on) {
-            r.roundedRect(left, cy - radius, width, 2 * radius, radius, 0xFFEAC1D1);
-        } else {
-            r.border(left, cy - radius, width, 2 * radius, radius, 1.1f, 0xFF9993A0);
-        }
+        r.roundedRect(left, cy - radius + .5f, width, 2 * radius, radius, 0x35090A13);
+        r.roundedRect(left, cy - radius, width, 2 * radius, radius,
+                Color.lerp(0xFFC4CAD9, 0xFFFFFBFD, amount));
     }
 }

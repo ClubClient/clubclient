@@ -7,8 +7,8 @@ import java.util.stream.Collectors;
 
 /** Persistent names predate translations. Labels can change without renaming stored hotkeys. */
 public enum ModuleId {
-    ANIMATIONS("Animations"), ARMOR("Armor"), BACKGROUND_FPS("Background FPS"), FPS("FPS"),
-    FULLBRIGHT("Fullbright"), HANDS("Hands"), HIT_DISTANCE("Hit Distance"), HITBOXES("Hitboxes"),
+    ITEMS("Hands"), STRIKES("Animations"), ARMOR("Armor"), BACKGROUND_FPS("Background FPS"), FPS("FPS"),
+    FULLBRIGHT("Fullbright"), HIT_DISTANCE("Hit Distance"), HITBOXES("Hitboxes"),
     HUD_LAYOUT("HUD Editor", "HUD Layout"), HIT_OUTLINE("Hit Outline"), LOW_SHIELD("Low Shield"),
     NO_BOBBING("No Bobbing"), NO_FIRE("No Fire Overlay"), NO_HURT_CAM("No Hurt Cam"),
     PARTICLES("Particles"), SATURATION("Saturation"), SCREEN_STRETCH("Screen Stretch"),

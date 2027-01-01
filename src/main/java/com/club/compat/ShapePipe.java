@@ -58,7 +58,7 @@ import org.joml.Vector2f;
  * base's settings differ between versions (1.21.11's GUI snippet adds {@code withDepthTestFunction(
  * NO_DEPTH_TEST)} and 1.21.8's does not), so a hand-copy would compile on both and silently differ on one.
  * The base is {@code RenderPipelines.GUI}, not {@code GUI_TEXTURED}: shapes sample no texture, and cloning
- * the textured pipeline would inherit a {@code Sampler0} this shader does not declare.
+ * the textured pipeline would inherit a {@code Sampler0} that only the optional backdrop uses.
  */
 public final class ShapePipe {
     private ShapePipe() {}
@@ -119,10 +119,12 @@ public final class ShapePipe {
      * an invalid program rather than retried every frame. Asking every time (rather than latching a verdict)
      * is deliberate: a resource reload clears that cache, and this then re-asks and heals on its own.
      */
-    public static boolean ready() {
+    public static boolean ready() { return ready(false); }
+
+    public static boolean ready(boolean glass) {
         try {
             return com.mojang.blaze3d.systems.RenderSystem.getDevice()
-                    .precompilePipeline(pipeline()).isValid();
+                    .precompilePipeline(pipeline(glass)).isValid();
         } catch (Exception e) {
             return false;   // no device yet, or the build threw — either way, do not draw
         }
@@ -151,6 +153,15 @@ public final class ShapePipe {
                              float radius, float thickness,
                              int cTL, int cBL, int cBR, int cTR,
                              int[] clip) {
+        shape(ctx, qx0, qy0, qx1, qy1, cx, cy, halfW, halfH, radius, thickness, cTL, cBL, cBR, cTR, clip, null);
+    }
+
+    public static void shape(DrawContext ctx,
+                             float qx0, float qy0, float qx1, float qy1,
+                             float cx, float cy, float halfW, float halfH,
+                             float radius, float thickness,
+                             int cTL, int cBL, int cBR, int cTR,
+                             int[] clip, TextureSetup backdrop) {
         GuiRenderState state = ((DrawContextStateAccessor) (Object) ctx).club$state();
         state.addSimpleElement(new ShapeState(
                 new Matrix3x2f(ctx.getMatrices()),
@@ -158,7 +169,7 @@ public final class ShapePipe {
                 enc(halfW, SIZE_SCALE), enc(halfH, SIZE_SCALE),
                 enc(radius, EDGE_SCALE), enc(thickness, EDGE_SCALE),
                 cTL, cBL, cBR, cTR,
-                clip == null ? null : new ScreenRect(clip[0], clip[1], clip[2] - clip[0], clip[3] - clip[1])));
+                clip == null ? null : new ScreenRect(clip[0], clip[1], clip[2] - clip[0], clip[3] - clip[1]), backdrop));
     }
 
     /**
@@ -200,14 +211,10 @@ public final class ShapePipe {
                       float cx, float cy,
                       int hw, int hh, int rr, int th,
                       int cTL, int cBL, int cBR, int cTR,
-                      ScreenRect scissorArea) implements SimpleGuiElementRenderState {
+                      ScreenRect scissorArea, TextureSetup backdrop) implements SimpleGuiElementRenderState {
 
-        @Override public RenderPipeline pipeline() { return ShapePipe.pipeline(); }
-
-        /** No sampler in this shader, so there is nothing to bind — and {@code empty()} is the one factory
-         *  whose signature survived 1.21.11 adding {@code GpuSampler} to every other overload (javap, both
-         *  jars), so it costs no seam. */
-        @Override public TextureSetup textureSetup() { return TextureSetup.empty(); }
+        @Override public RenderPipeline pipeline() { return ShapePipe.pipeline(backdrop != null); }
+        @Override public TextureSetup textureSetup() { return backdrop == null ? TextureSetup.empty() : backdrop; }
 
         /**
          * The quad's screen-space box. Vanilla reads this to decide layering and to cull, so it must cover
@@ -282,15 +289,22 @@ public final class ShapePipe {
      *  lazily by {@code GlBackend.compilePipelineCached} (a {@code computeIfAbsent}), so the only cost is
      *  that the first shape of a session pays the compile, and a resource reload makes the next one pay it
      *  again. Same bargain as IconPipe. */
-    private static RenderPipeline pipeline;
+    private static RenderPipeline pipeline, glassPipeline;
+    private static final Identifier GLASS_FRAGMENT =
+            //? if <1.21.11 {
+            Identifier.of("club", "core/club_ui_glass");
+            //?} else {
+            /*Identifier.of("club", "core/club_ui_glass330");*/
+            //?}
 
-    private static RenderPipeline pipeline() {
-        if (pipeline != null) return pipeline;
+    private static RenderPipeline pipeline(boolean glass) {
+        RenderPipeline cached = glass ? glassPipeline : pipeline;
+        if (cached != null) return cached;
         RenderPipeline base = RenderPipelines.GUI;
         RenderPipeline.Builder b = RenderPipeline.builder()
-                .withLocation(Identifier.of("club", "pipeline/club_ui_shape"))
+                .withLocation(Identifier.of("club", glass ? "pipeline/club_ui_glass" : "pipeline/club_ui_shape"))
                 .withVertexShader(VERTEX)
-                .withFragmentShader(FRAGMENT)
+                .withFragmentShader(glass ? GLASS_FRAGMENT : FRAGMENT)
                 // The one setting deliberately NOT copied from the base: GUI is POSITION_COLOR and has no
                 // room for the shape parameters. Everything else is whatever vanilla's GUI pipeline is.
                 .withVertexFormat(FORMAT, VertexFormat.DrawMode.QUADS)
@@ -304,12 +318,15 @@ public final class ShapePipe {
                 // value IS the builder's own default of LogicOp.NONE (bytecode, both jars).
                 .withDepthBias(base.getDepthBiasScaleFactor(), base.getDepthBiasConstant());
         for (String sampler : base.getSamplers()) b.withSampler(sampler);
+        if (glass) b.withSampler("Sampler0");
         for (RenderPipeline.UniformDescription u : base.getUniforms()) {
             if (u.textureFormat() == null) b.withUniform(u.name(), u.type());
             else b.withUniform(u.name(), u.type(), u.textureFormat());
         }
         base.getBlendFunction().ifPresentOrElse(b::withBlend, b::withoutBlend);
-        pipeline = b.build();
-        return pipeline;
+        RenderPipeline result = b.build();
+        if (glass) glassPipeline = result;
+        else pipeline = result;
+        return result;
     }
 }

@@ -27,25 +27,46 @@ import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.text.Text;
 
-import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
-import static com.club.ui.text.Weight.*;
+import static com.club.ui.menu.MenuType.*;
 import static org.lwjgl.glfw.GLFW.*;
 
 /** The module overview. Controls share the live descriptors used by module key bindings. */
 public final class ClubMenuScreen extends Screen {
-    static final int FIELD = ClubSurfaces.FIELD, LINE = ClubSurfaces.EDGE, RULE = ClubSurfaces.RULE;
-    static final int TEXT = 0xFFE9E5E9, MUTED = 0xFFB2AFBC, ACCENT = ClubSurfaces.MENU_ACCENT, HOVER = 0xFF50243D;
+    static final int FIELD = 0x12F4F4FF, LINE = 0x29ECEEFF, RULE = 0x16ECEEFF;
+    static final int TEXT = 0xFFF8F8FC, MUTED = 0xFFB8BDCF;
+    static boolean stars() { return ClubConfig.get().constellation; }
+    // Only the active paint pass interpolates colours. Other screens use the saved theme.
+    private static float paintingSky = -1;
+    static float skyWeight() { return paintingSky < 0 ? (stars()?1:0) : paintingSky; }
+    static int menuColor(int sakura, int sky) {
+        float t=skyWeight();
+        return t==0?sakura:t==1?sky:Color.lerp(sakura,sky,t);
+    }
+    static int menuAccent() { return menuColor(0xFFFFB0CB,0xFFC5B7E5); }
+    static int menuHover() { return menuColor(0x22FFCCDC,0x22D1C2FF); }
+    static int menuSelection() { return menuColor(0x38FF90B6,0x38BEA6F5); }
     static final int WARN = 0xFFF0C58C;
     static final float ROW = 24;
-    private static final float FOOTER = 31, CATALOG_ROW = 31, COLUMN_GAP = 18;
+    static final float FOOTER = 26;
+    private static final float CATALOG_ROW = 18.8f, COLUMN_GAP = 13;
+    private static final float CATEGORY_ICON_X = 8, CATEGORY_TEXT_X = CATEGORY_ICON_X + 6;
+    private static final String THEME_KEYS = "← →";
+    private static final Module APPEARANCE = new Module("Appearance","Menu effects",IconGlyph.CC_ADJUST,
+            null,null,null,List.of());
+    private Box brandBox, transferBox, mainSearch, legacyCap, themeHint, searchHint, appearanceBox;
+    private final Box[] groupTitles = new Box[4];
+    private Module particleModule, capModule;
+    private long signalAt, leaveAt;
     private final com.club.ui.component.UiContextImpl headerUi = new com.club.ui.component.UiContextImpl();
     private final ClubPointer cursor = new ClubPointer();
     private final MenuMotion motion = new MenuMotion();
     private static final long TRAVEL = 180_000_000L;
     private long enterAt, exitAt;
+    private boolean fromWorld;
     private boolean closing;
     private static ClubMenuScreen departing;
 
@@ -57,16 +78,12 @@ public final class ClubMenuScreen extends Screen {
         if (System.nanoTime() >= old.exitAt || mc.currentScreen != null || mc.world == null
                 || mc.getOverlay() != null || mc.options.hudHidden) {
             departing = null;
-            old.animations.closePreview();
-            old.details.closeExample();
             return;
         }
         try {
             old.render(context, -1, -1, 0);
         } catch (RuntimeException error) {
             departing = null;
-            old.animations.closePreview();
-            old.details.closeExample();
             com.club.ClubMod.LOGGER.warn("[Club] Exit transition stopped", error);
         }
     }
@@ -76,30 +93,37 @@ public final class ClubMenuScreen extends Screen {
     private ClubConfig catalogConfig;
     private MenuCatalog catalog;
     private final MenuDetails details = new MenuDetails(() -> openHud("sprint"));
-    private final MenuAnimations animations = new MenuAnimations();
     private final MenuList overview = new MenuList(), inspector = new MenuList();
     private final MenuCards cards = new MenuCards();
-    private final MenuResult result = new MenuResult();
+
     private final Set<Integer> pressedKeys = new HashSet<>();
-    private final Box[] filterBoxes = new Box[Filter.values().length];
-    private Filter filter = Filter.ALL;
+
+
     private Module selected;
     private boolean particles, searchDrag, keyboardFocus, suppressSlash, dirty = true;
     private String focused;
     private Box frame, searchBox, backBox, exitBox, contextBox;
-    private float padding, bodyTop, countY, footerY;
+    private float padding, bodyTop, footerY;
     private int resultCount, columns;
     private java.util.List<Module> visibleModules = java.util.List.of();
     private MenuList.Entry activeSlider;
     private float scale, canvasW;
     private boolean pointerMoved;
-    private boolean returnByKeyboard;
+    private boolean closeOnRelease;
+    private final MenuNavigation.ShiftTap shiftTap = new MenuNavigation.ShiftTap();
+    private DeferredShift deferredShift;
+    private record DeferredShift(int code, boolean reserved, InputUtil.Key input) {}
+    private boolean windowFocused;
+    private MenuList scrolled;
+    private String returnTarget;
     private float returnScroll;
 
     public ClubMenuScreen() { super(Text.literal("ClubClient")); }
 
     @Override protected void init() {
         if (closing) { dirty = true; return; }
+        windowFocused = client.isWindowFocused();
+        deferredShift = null;
         commitSlider();
         searchDrag = false;
         overview.releaseScrollbar();
@@ -108,24 +132,29 @@ public final class ClubMenuScreen extends Screen {
         if (catalogConfig != cfg) {
             catalogConfig = cfg;
             catalog = new MenuCatalog(this::openParticles, this::openHud);
-            if (selected != null) {
+            for (Module m : catalog.matching(Filter.ALL,"")) {
+                if(m.name().equals("Background FPS"))capModule=m;
+                if(m.name().equals(MenuCatalog.PARTICLES))particleModule=m;
+            }
+            if (selected != null && selected != APPEARANCE) {
                 String name = selected.name();
                 selected = catalog.matching(Filter.ALL, name).stream()
                         .filter(module -> name.equals(module.name())).findFirst().orElse(null);
                 details.select(selected);
             }
         }
+        viewingItems = false;
         pressedKeys.clear();
+        shiftTap.cancel();
         enter();
+        fromWorld = true;
         if (departing != null) {
             long remaining = Math.max(0, departing.exitAt - System.nanoTime());
-            departing.animations.closePreview();
-            departing.details.closeExample();
             departing = null;
             if (remaining > 0) enterAt -= remaining;
         }
-        if (matchesMenuKey(GLFW_KEY_RIGHT_SHIFT, 0, 0) && Kbd.pressed(GLFW_KEY_RIGHT_SHIFT))
-            pressedKeys.add(GLFW_KEY_RIGHT_SHIFT);
+        for (int key : new int[]{GLFW_KEY_LEFT_SHIFT, GLFW_KEY_RIGHT_SHIFT})
+            if (matchesMenuKey(key, 0, 0) && Kbd.pressed(key)) pressedKeys.add(key);
         dirty = true;
         layout();
     }
@@ -133,7 +162,7 @@ public final class ClubMenuScreen extends Screen {
     private void openHud(String id) { client.setScreen(new HudEditorScreen(this, id)); }
 
     private void openParticles() {
-        returnByKeyboard = keyboardFocus;
+        returnTarget = nameId(MenuCatalog.PARTICLES);
         enter();
         returnScroll = overview.scrollOffset();
         particles = true;
@@ -142,64 +171,69 @@ public final class ClubMenuScreen extends Screen {
         focused = keyboardFocus ? "search" : null;
         particleSearch.clear();
         details.resetParticleGroup();
-        overview.resetScroll();
         inspector.resetScroll();
         dirty = true;
     }
 
     private void showDetails(Module module) {
         if (selected == module) { goBack(); return; }
-        returnByKeyboard = keyboardFocus;
         enter();
         if (catalogue()) {
+            returnTarget = module==APPEARANCE ? "appearance" : nameId(module.name());
             returnScroll = overview.scrollOffset();
             // Cancel pending wheel travel before attaching the inspector to this row.
             overview.restoreScroll(returnScroll);
         }
         selected = module;
         details.select(module);
-        var match = search.value().isBlank() ? null : MenuCatalog.matchedSetting(module, search.value());
+        var match = module==APPEARANCE || search.value().isBlank() ? null : MenuCatalog.matchedSetting(module, search.value());
         if (match != null) details.prepareMatch(match.target());
-        if (animationSelected()) animations.open();
         inspector.resetScroll();
+        focused = null;
         dirty = true;
         layout();
-        if (keyboardFocus) focused = inspector.firstTarget();
+        if (keyboardFocus) focusControl(tabOrder().getFirst());
         if (match != null) {
             String target = match.target();
             if (inspector.entry(target) == null && inspector.entry(target + "/0") != null) target += "/0";
             if (inspector.canActivate(target)) {
-                focused = target;
-                keyboardFocus = true;
-                inspector.reveal(target);
+                focusControl(target);
             }
         }
     }
 
+    private void fadeBack() {
+        if(!ClubConfig.get().animateMenu()){goBack();return;}
+        if(leaveAt==0){endDrag();leaveAt=System.nanoTime()+105_000_000L;}
+    }
+
     private void goBack() {
-        boolean local = popover();
+        leaveAt=0;
+
         enter();
-        if (local) enterOffset = 0;
-        commitSlider();
-        searchDrag = false;
-        if (animationSelected()) animations.closePreview();
+        enterOffset = 0;
+        endDrag();
         if (selected != null && !"Background FPS".equals(selected.name())) ClubConfig.save();
         String previous = particles ? MenuCatalog.PARTICLES : selected != null ? selected.name() : null;
         particles = false;
         selected = null;
         details.select(null);
-        keyboardFocus &= returnByKeyboard;
-        focused = previous != null ? nameId(previous) : null;
+        focused = returnTarget != null ? returnTarget : previous != null ? nameId(previous) : null;
+        returnTarget = null;
         overview.restoreScroll(returnScroll);
         dirty = true;
+        if (keyboardFocus) revealFocus();
     }
 
     private MenuSearch field() { return particles ? particleSearch : search; }
 
     private void enter() {
+        leaveAt=0;
+        fromWorld = false;
+        scrolled = null;
         inspector.motion.reset();
         enterAt = System.nanoTime();
-        enterOffset = 1;
+        enterOffset = ClubConfig.get().animateMenu()?1:0;
     }
 
     // One timeline in both directions. Reversing mid-entry retraces only the visible part.
@@ -208,214 +242,257 @@ public final class ClubMenuScreen extends Screen {
     @Override public void close() {
         if (closing) return;
         long now = System.nanoTime();
-        long visible = enterOffset == 0 || popover() ? TRAVEL : Math.clamp(now - enterAt, 0L, TRAVEL);
-        exitAt = now + visible;
+        long visible = !fromWorld || enterOffset == 0 || popover() ? TRAVEL : Math.clamp(now - enterAt, 0L, TRAVEL);
+        exitAt = now + Math.round(visible * (125d/180d));
         closing = true;
         pointerMoved = false;
         commitSlider();
         details.releaseTest();
-        departing = this;
+        departing = ClubConfig.get().animateMenu()?this:null;
         super.close();
     }
 
     private void animateEntry() {
         if (!closing && enterOffset == 0) return;
         long now = System.nanoTime();
-        float progress = (closing ? exitAt - now : now - enterAt) / (float) TRAVEL;
+        float progress = closing ? (exitAt-now)/125_000_000f : (now-enterAt)/(fromWorld?(float)TRAVEL:145_000_000f);
         float offset = travel(progress);
         if (offset != enterOffset) {
             enterOffset = offset;
-            dirty = true;
+            if (fromWorld || closing) dirty = true;
         }
     }
     private boolean catalogue() { return selected == null && !particles; }
-    private boolean animationSelected() { return selected != null && MenuCatalog.ANIMATIONS.equals(selected.name()); }
-    private boolean horizon() { return selected != null && "No Hurt Cam".equals(selected.name()); }
-    private boolean popover() { return selected != null && MenuCatalog.layout(selected) == Layout.POPOVER; }
-    private boolean catalogVisible() { return catalogue() || popover(); }
-
-
-    private void selectFilter(Filter next) {
-        if (filter == next) return;
-
-        // Animate the indicator and icons only. Rows stay at their final hit positions.
-        cards.changedCategory();
-        filter = next;
-        overview.resetScroll();
-        dirty = true;
+    private boolean viewingItems;
+    public com.club.modules.itemview.FlatItems.Preview itemPreview() {
+        return selected != null && ("Hands".equals(selected.name()) || "Animations".equals(selected.name()))
+                ? details.items : null;
     }
+    private boolean popover() { return selected!=null; }
+    private boolean catalogVisible() { return !particles; }
 
     private void layout() {
         if (!dirty) return;
         dirty = false;
-        float actualW = ClubCanvas.width(client);
-        scale = ClubCanvas.scale(client) * Math.min(1, actualW / (animationSelected() ? 513 : 300));
-        float boost = Math.clamp(610f / Math.max(1, client.getWindow().getFramebufferHeight()), 1f, 1.24f);
-        scale *= Math.min(boost, Math.max(1f, width / (scale * 620)));
-        float availableW = width / scale, availableH = height / scale;
-        float travel = popover() && !closing ? 0 : enterOffset;
-        scale *= 1 - .055f * travel;
-        canvasW = width / scale;
-        float canvasH = height / scale;
-        boolean catalogVisible = catalogVisible();
-        float w = Math.min(catalogVisible || animationSelected() ? 560 : 548, availableW * .90f);
-        float detailHeight = particles || w < 390 ? 360 : switch (selected != null ? selected.name() : "") {
-            case "Hands" -> 374;
-            case "Screen Stretch" -> 343;
-            case "Armor" -> 254;
-            case "Hitboxes" -> 324;
-            case "Zoom" -> 298;
-            default -> 340;
-        };
-        float h = Math.min(catalogVisible ? 365 : animationSelected() ? 374 : detailHeight, availableH * .86f);
-        if (horizon()) { w = Math.min(w, 328); h = Math.min(h, 239); }
-        float rise = 14 * travel;
-        frame = new Box((canvasW - w) / 2, canvasH * .485f - h / 2 + rise, w, h);
-        padding = w < 336 ? 12 : 16;
-        float left = frame.x + padding, right = frame.right() - padding;
-        float inner = right - left;
-        backBox = new Box(left, frame.y + 7, 85, 19);
-        boolean needsFooter = catalogVisible || animationSelected() || ClubConfig.saveWarning() != null;
-        footerY = frame.bottom() - (needsFooter ? FOOTER : 10);
-        exitBox = new Box(right - 96, frame.bottom() - FOOTER + 3, 96, FOOTER - 6);
-        contextBox = null;
+        rebuild();
+        if (focused != null && !closing) {
+            focused = MenuNavigation.restore(tabOrder(), focused);
+            if (keyboardFocus) scrollToFocus();
+        }
+    }
 
-        if (catalogVisible) {
-            inspector.clear();
-            float searchW = Math.min(150, inner * .49f);
-            boolean stacked = inner < 274;
-            searchBox = new Box(stacked ? left : right - searchW, frame.y + (stacked ? 38 : 14), stacked ? inner : searchW, 20);
-            layoutFilters(left, right, stacked ? searchBox.bottom() + 7 : frame.y + 41);
-            float rowsHeight = Math.max(CATALOG_ROW, (float) Math.floor((footerY - bodyTop - 16) / CATALOG_ROW) * CATALOG_ROW);
-            overview.begin(new Box(left + 7, bodyTop + 7, inner - 21, rowsHeight), true);
-            buildOverview();
-            if (popover()) layoutPopover();
+    private void rebuild() {
+        float actualW=ClubCanvas.width(client);
+        float px=Math.max(1,client.getWindow().getFramebufferHeight());
+        float factor=Math.min(1.17f,Math.max(.912f,1080f/px));
+        scale=ClubCanvas.scale(client)*Math.min(factor,actualW/338);
+        canvasW=width/scale;
+        float canvasH=height/scale;
+        float w=Math.min(492,canvasW*.926f),h=Math.min(339,canvasH*.875f);
+        float rise=(closing||fromWorld)?2.5f*enterOffset:0;
+        frame=new Box((canvasW-w)*.5f,(canvasH-h)*.5f+rise,w,h);
+        padding=w<414?9:10;
+        float left=frame.x+padding,right=frame.right()-padding,inner=right-left;
+        exitBox=new Box(right-71,frame.bottom()-26,71,26);
+        float appearanceW=inner<400?22:81;
+        appearanceBox=new Box(exitBox.x-appearanceW-5,exitBox.cy()-10,appearanceW,20);
+        footerY=frame.bottom()-27;
+        contextBox=null;
+        float searchW=Math.min(138,inner*.34f);
+        float transferW=inner<405?25:106;
+        transferBox=new Box(right-transferW,frame.y+8.5f,transferW,21);
+        searchBox=new Box(transferBox.x-7-searchW,transferBox.y,searchW,21);
+        if(capModule!=null&&inner>405){
+            legacyCap=new Box(searchBox.x-34,searchBox.y,29,21);
+        }else legacyCap=null;
+        mainSearch=searchBox;
+        brandBox=new Box(left-2,frame.y+4,Math.min(96, (legacyCap==null?mainSearch.x:legacyCap.x)-left),30);
+        bodyTop=frame.y+43;
+        overview.begin(new Box(left,bodyTop,inner,footerY-bodyTop-4),true);
+        buildOverview();
+        if(particles) {
+            float pw=Math.min(268,inner);
+            float ph=Math.min(257,footerY-bodyTop-4);
+            var anchor=overview.visibleBox(nameId(MenuCatalog.PARTICLES));
+            contextBox=panelBy(anchor,pw,ph);
+            backBox=popupClose();
+            searchBox=new Box(contextBox.x+10,contextBox.y+32,contextBox.w-20,20);
+            inspector.begin(new Box(contextBox.x+8,contextBox.y+56,contextBox.w-19,contextBox.h-88));
+            details.buildCompactParticles(inspector,particleSearch.value(),inspector::resetScroll);
+            inspector.finishRows(0,details.particleEnd(inspector));
             return;
         }
+        particleSearch.clear();
+        if(selected!=null)layoutPopover();
+        else inspector.clear();
+    }
 
-        if (animationSelected()) {
-            overview.clear();
-            searchBox = null;
-            animations.layout(inspector, frame, selected, exitBox.cy());
-            return;
+    private Box panelBy(Box anchor,float width,float height){
+        Box area=overview.bounds();
+        float w=Math.min(width,area.w),h=Math.min(height,area.h);
+        float x=frame.cx()-w/2,y=area.cy()-h/2;
+        if(anchor!=null){
+            boolean left=anchor.cx()<frame.cx();
+            if(columns==2){
+                float gap=6;
+                w=Math.min(w,area.w/2+2);
+                x=left?anchor.right()+gap:anchor.x-gap-w;
+                y=anchor.cy()-17;
+                if(itemPreview()!=null)y=area.y+1;
+                if(selected!=null&&"Hitboxes".equals(selected.name()))y=Math.min(y,area.bottom()-166);
+            } else {
+                y=anchor.bottom()+2;
+                if(y+h>area.bottom())y=anchor.y-h-2;
+            }
         }
-        bodyTop = frame.y + 61;
-        searchBox = particles ? new Box(right - Math.min(145, inner * .52f), frame.y + 32, Math.min(145, inner * .52f), 20) : null;
-        if (horizon()) {
-            overview.clear();
-            inspector.begin(new Box(left, frame.y + 32, inner, h - 40));
-            details.buildHorizon(inspector);
-        } else if (particles) {
-            float rail = Math.min(143, inner * .30f);
-            overview.begin(new Box(left + 6, bodyTop + 4, rail - 12, footerY - bodyTop - 15));
-            inspector.begin(new Box(left + rail + 8, bodyTop + 5, inner - rail - 19, footerY - bodyTop - 16));
-            details.buildParticles(overview, inspector, particleSearch.value(), inspector::resetScroll, this::clearSearch);
-            overview.finish();
-        } else {
-            overview.clear();
-            inspector.begin(new Box(left + 6, bodyTop + 5, inner - 17, footerY - bodyTop - 12));
-            details.build(inspector, false);
-        }
-        inspector.finish();
+        return new Box(Math.clamp(x,area.x-4,area.right()-w+4),
+                Math.clamp(y,area.y,Math.max(area.y,area.bottom()-h)),w,h);
     }
 
     private void layoutPopover() {
-        Box anchor = overview.visibleBox(nameId(selected.name()));
-        if (anchor == null) {
-            overview.reveal(nameId(selected.name()));
-            anchor = overview.visibleBox(nameId(selected.name()));
+        String name=selected.name();
+        Box anchor=overview.visibleBox(nameId(name));
+        if(anchor==null&&overview.entry(nameId(name))!=null){
+            overview.reveal(nameId(name));anchor=overview.visibleBox(nameId(name));
         }
-        if (anchor == null) return;
-        Box well = new Box(frame.x + padding + 4, bodyTop + 3, frame.w - 2 * padding - 8,
-                footerY - bodyTop - 7);
-        contextBox = MenuGeometry.settings(well, anchor, details.popoverHeight(), 250);
-        inspector.begin(new Box(contextBox.x + 9, contextBox.y + 28, contextBox.w - 21, contextBox.h - 34));
-        details.build(inspector, true);
+        float preferred=switch(name) {
+            case "Hands","Animations" -> 260;
+            case "Screen Stretch" -> 153;
+            case "Armor","Status Effects" -> 177;
+            default -> 193;
+        };
+        contextBox=panelBy(anchor,preferred,details.popoverHeight());
+        if(selected==APPEARANCE){
+            var area=overview.bounds();
+            contextBox=new Box(Math.clamp(appearanceBox.right()-contextBox.w,area.x,area.right()-contextBox.w),
+                    area.bottom()-contextBox.h,contextBox.w,contextBox.h);
+        }
+        inspector.begin(new Box(contextBox.x+6,contextBox.y+29,contextBox.w-14,contextBox.h-34));
+        details.buildCompact(inspector,this::fadeBack);
         inspector.finish();
     }
 
-    private void layoutFilters(float left, float right, float y) {
-        float x = left;
-        for (Filter tab : Filter.values()) {
-            float w = Ui.text().width(Words.text(tab.label), MEDIUM, 9.5f) + 15;
-            if (x + w > right - 64 && x > left) { x = left; y += 20; }
-            filterBoxes[tab.ordinal()] = new Box(x, y, w, 18);
-            x += w + 3;
+    private static String category(int group){
+        return (Words.ru()?RU_GROUPS:EN_GROUPS)[group];
+    }
+    private static final String[] RU_GROUPS={"КАМЕРА И РУКИ","ИНТЕРФЕЙС","ИЗОБРАЖЕНИЕ","ИГРА"};
+    private static final String[] EN_GROUPS={"CAMERA & HANDS","INTERFACE","VISUALS","GAMEPLAY"};
+
+    private void buildOverview(){
+        var area=overview.bounds();
+        boolean searching=!search.value().isBlank();
+        var all=catalog.matching(Filter.ALL,search.value());
+        resultCount=all.size();
+        var modules=new java.util.ArrayList<Module>();
+        columns=area.w>=412?2:1;
+        float colW=(area.w-(columns-1)*COLUMN_GAP)/columns;
+        float pitch=CATALOG_ROW;
+        float end=area.y;
+        if(!searching){
+            for(int g=0;g<4;g++) {
+                int group=g;
+                float colX=area.x+(g%columns)*(colW+COLUMN_GAP);
+                float y=area.y+g/columns*135;
+                groupTitles[g]=new Box(colX,y,colW,16);
+                overview.add(null,groupTitles[g],(box,hover,focus)->{
+                    String label=category(group);
+                    float titleX=box.x()+(ClubConfig.get().showMenuDecorations()?CATEGORY_TEXT_X:6);
+                    text(label,titleX,box.cy(),TITLE,7.65f,0xFFD1CDDC);
+                    float mark=titleX+7+Ui.text().width(label,TITLE,7.65f);
+                    Ui.renderer().gradient(mark,box.cy(),box.right()-mark-5,.55f,0,0x33FFFFFF,0x00FFFFFF,Axis.HORIZONTAL);
+                },null);
+                for(int j=0;j<6;j++){
+                    String name=MenuCards.ORDER.get(g*6+j);
+                    Module m=all.stream().filter(v->v.name().equals(name)).findFirst().orElse(null);
+                    if(m==null)continue;
+                    modules.add(m);
+                    addRow(m,new Box(colX,y+16+j*pitch,colW,pitch));
+                }
+                end=Math.max(end,y+16+6*pitch);
+            }
+        }else{
+            int i=0;
+            for(var m:all){
+                float x=area.x+(i%columns)*(colW+COLUMN_GAP);
+                float y=area.y+(i/columns)*pitch;
+                addRow(m,new Box(x,y,colW,pitch));
+                modules.add(m);i++;end=Math.max(end,y+pitch);
+            }
+            if(all.isEmpty()){
+                overview.add("catalog/show-all",new Box(area.cx()-85,area.cy()-15,170,30),(b,h,f)->{
+                    center("No matches",b.cx(),b.cy()-6,TITLE,11,TEXT);
+                    center("Show all modules",b.cx(),b.cy()+8,BODY,9,ClubMenuScreen.menuAccent());
+                },this::clearSearch);
+            }
         }
-        countY = y + 9;
-        bodyTop = y + 25;
+        visibleModules=List.copyOf(modules);
+        overview.finishRows(0,end);
     }
 
-    private void buildOverview() {
-        Box area = overview.bounds();
-        columns = area.w >= 405 ? 2 : 1;
-        float w = (area.w - COLUMN_GAP * (columns - 1)) / columns;
-        var matches = catalog.matching(filter, search.value());
-        visibleModules = matches;
-        resultCount = matches.size();
-        float y = area.y;
-        for (int i = 0; i < matches.size(); i += columns) {
+    private void addRow(Module m,Box row){
+        cards.add(overview,m,row,m==selected||particles&&m.name().equals(MenuCatalog.PARTICLES),()->activateModule(m),()->quick(m));
+    }
 
-            for (int column = 0; column < columns && i + column < matches.size(); column++) {
-                Module module = matches.get(i + column);
-                Box row = new Box(area.x + column * (w + COLUMN_GAP), y, w, CATALOG_ROW);
-                var match = search.value().isBlank() ? null : MenuCatalog.matchedSetting(module, search.value());
-                String caption = match == null ? null : match.caption();
-                String outside = search.value().isBlank() ? null : catalog.otherCategory(module, filter);
-                if (outside != null) caption = Words.text(outside) + " · " + Words.text(caption == null ? MenuCatalog.summary(module) : caption);
-                cards.add(overview, module, i / columns, row, caption, module == selected, () -> activateModule(module));
-                if (matches.size() == 1 && columns == 2 && !search.value().isBlank()) {
-                    result.build(overview, module, row, selected == module, () -> activateModule(module));
-                }
-
-            }
-            y += CATALOG_ROW;
-
+    private void quick(Module m){
+        if(m.name().equals("Fullbright")||m.name().equals("Toggle Sprint")){
+            if(ClubConfig.readOnlyReason()!=null)return;
+            details.beginBinding(m);
+        } else if(!m.settings().isEmpty()&&m.settings().getLast() instanceof ActionSetting a){
+            a.action().run();
+            if(m.name().equals("Wear Alert"))signalAt=System.nanoTime();
         }
-        if (matches.isEmpty()) {
-            float middle = area.cy();
-            overview.add(null, new Box(area.x, middle - 43, area.w, 44), (b, hover, focus) -> {
-                if (IconGlyph.available()) IconGlyph.SEARCH.draw(headerUi, b.cx() - 8, b.y(), 16, ACCENT);
-                center("No matches", b.cx(), b.y() + 28, SEMIBOLD, 12, TEXT);
-                center("Try a module name or setting", b.cx(), b.y() + 44, REGULAR, 9.5f, MUTED);
-            }, null);
-            overview.add("catalog/show-all", new Box(area.cx() - 54, middle + 14, 108, 22), (b, hover, focus) -> {
-                Ui.renderer().roundedRect(b.x(), b.y(), b.w(), b.h(), 5, hover ? 0xFF815166 : 0xFF60394D);
-                center("Show all modules", b.cx(), b.cy(), MEDIUM, 9.5f, TEXT);
-            }, () -> { filter = Filter.ALL; clearSearch(); });
-        }
-        overview.finishRows(CATALOG_ROW, y);
+    }
+
+    private void changeTheme(){
+        if(ClubConfig.readOnlyReason()!=null)return;
+        details.cancelBinding();
+        ClubConfig.get().constellation=!stars();
+        ClubConfig.save();
+        dirty=true;
+    }
+
+    private void openTransfer() {
+        catalog.matching(Filter.ALL,"").stream().filter(m->m.name().equals("Settings Transfer"))
+                .findFirst().ifPresent(this::activateModule);
     }
 
     private void activateModule(Module module) {
-        if (MenuCatalog.direct(module) && module.settings().size() == 1
-                && module.settings().getFirst() instanceof ActionSetting action) {
+        if(MenuCards.simple(module.name())){
+            if(module.hasToggle()&&ClubConfig.readOnlyReason()==null) module.setEnabled(!module.enabled());
+        } else if(MenuCatalog.direct(module)&&module.settings().getFirst() instanceof ActionSetting action){
             action.action().run();
-        } else {
-            showDetails(module);
-        }
+        } else showDetails(module);
     }
 
     @Override public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+        if(leaveAt!=0&&System.nanoTime()>=leaveAt)goBack();
         animateEntry();
+        if (viewingItems && itemPreview()!=null) return;
         layout();
         Mtx.push(context);
         Mtx.scale(context, scale);
         Ui.beginFrame(context, scale);
+        float savedSky=paintingSky;
         try {
+            boolean animate=ClubConfig.get().animateMenu();
+            motion.animate(animate);
+            overview.motion.animate(animate);
+            inspector.motion.animate(animate);
             motion.begin();
+            paintingSky=motion.position("appearance/sky",stars()?1:0);
             float px = mouseX / scale, py = mouseY / scale;
             var renderer = Ui.renderer();
-            boolean fade = (catalogue() || closing) && enterOffset > 0;
+            boolean fade = (fromWorld || closing) && enterOffset > 0;
             if (fade) renderer.pushOpacity(1 - enterOffset);
             try {
-                paint(context, pointerMoved && !keyboardFocus ? px : -1, pointerMoved && !keyboardFocus ? py : -1);
+                paint(context, pointerMoved ? px : -1, pointerMoved ? py : -1);
             } finally {
                 if (fade) renderer.popOpacity();
             }
             if (!closing) cursor.paint(context, px, py, !popover() && searchBox != null && searchBox.contains(px, py)
                     && (field().value().isEmpty() || !MenuSearch.clearBox(searchBox).contains(px, py)));
         } finally {
+            paintingSky=savedSky;
             Ui.endFrame();
             Mtx.pop(context);
             Ui.beginFrame(context);
@@ -426,174 +503,228 @@ public final class ClubMenuScreen extends Screen {
 
     private void paint(DrawContext context, float mouseX, float mouseY) {
         var r = Ui.renderer();
-        float dim = (popover()) && !closing ? 1 : 1 - enterOffset;
-        r.gradient(0, 0, canvasW + 2, height / scale + 2, 0, Color.scaleAlpha(0x2E17131D, dim),
-                Color.scaleAlpha(0x4A17131D, dim), Axis.VERTICAL);
-        ClubSurfaces.panel(r, frame.x, frame.y, frame.w, frame.h, 8, true);
-        float left = frame.x + padding, right = frame.right() - padding;
-        String focus = keyboardFocus ? focused : null;
+        // Both immediate and recorded renderers must sample the world before dimming the menu.
+        if (ClubConfig.get().blurMenu()) r.backdrop(0, 0, canvasW, height / scale, 0, 1.85f, .99f);
+        r.gradient(0, 0, canvasW + 2, height / scale + 2, 0, 0x34090C17, 0x40090C17, Axis.VERTICAL);
+        ClubSurfaces.menuPanel(r, frame.x, frame.y, frame.w, frame.h, skyWeight());
+        paintContents(context,mouseX,mouseY);
+    }
 
-        if (catalogVisible()) {
-            float wordX = left, titleY = frame.y + 25;
-            if (IconGlyph.available()) {
-                IconGlyph.LOGO.draw(headerUi, wordX, titleY - 11, 22, Color.scaleAlpha(ACCENT, r.currentOpacity()));
-                wordX += 27;
-            }
-            text("Club", wordX, titleY, SEMIBOLD, 17.5f, TEXT);
-            text("Client", wordX + Ui.text().width("Club", SEMIBOLD, 17.5f), titleY, SEMIBOLD, 17.5f, ACCENT);
-            Box current = filterBoxes[filter.ordinal()];
-            float indicator = motion.position("filterX", current.x - left);
-            float baseline = motion.position("filterY", current.bottom() - frame.y);
-            float length = motion.position("filterWidth", current.w - 14);
-            r.roundedRect(left + indicator, frame.y + baseline - 18, length + 14, 18, 4, ClubSurfaces.MENU_SELECTED);
-            for (Filter tab : Filter.values()) paintFilter(tab, popover() ? -1 : mouseX, popover() ? -1 : mouseY);
-            r.roundedRect(left + indicator + 7, frame.y + baseline - 1.3f, length, 1.8f, .9f, ACCENT);
-            String zoomKey = com.club.modules.binds.HoldKeys.label("Zoom");
-            String caption = search.value().isBlank() ? Words.text("Zoom") + " · " + (zoomKey == null ? "—" : zoomKey)
-                    : Words.ru() ? "Найдено " + resultCount : resultCount + (resultCount == 1 ? " match" : " matches");
-            right(fit(caption, REGULAR, 8.5f, 62), right - 1, countY, REGULAR, 8.5f, MUTED);
-            float wellHeight = overview.bounds().h + 14;
-            r.roundedRect(left, bodyTop, right - left, wellHeight, 6, 0xDF10111B);
-            r.border(left, bodyTop, right - left, wellHeight, 6, .7f, 0xAA625167);
-            float px = popover() ? -1 : mouseX, py = popover() ? -1 : mouseY;
-            if (columns == 2 && resultCount > 1 && !popover()) {
-                r.rect(overview.bounds().cx(), bodyTop + 10, .55f, wellHeight - 20, 0x99605469);
-            }
-            cards.beginPaint();
-            com.club.hud.PixelIcons.set(context);
-            overview.paint(px, py, focus);
-        } else if (animationSelected()) {
-            animations.paint(context, frame);
-            inspector.paint(mouseX, mouseY, focus);
-            paintBack(mouseX, mouseY);
-        } else {
-            paintBack(mouseX, mouseY);
-            String title = particles ? "Particles" : MenuCatalog.label(selected);
-            if (horizon()) {
-                text(title, left + 2, frame.y + 46, SEMIBOLD, 17, TEXT);
-                inspector.paint(mouseX, mouseY, focus);
-                String warning = ClubConfig.saveWarning();
-                if (warning != null) right(fit(warning, REGULAR, 8, right - backBox.right() - 3),
-                        right, backBox.cy(), REGULAR, 8, WARN);
-                return;
-            }
-            float titleWidth = particles ? searchBox.x - left - 12 : right - left;
-            text(fit(title, SEMIBOLD, 16.5f, titleWidth), left + 2, frame.y + 42, SEMIBOLD, 16.5f, TEXT);
-            ClubSurfaces.well(r, left, bodyTop, right - left, footerY - bodyTop - 6, 6);
-            if (particles) {
-                r.rect(overview.bounds().right() + 6, bodyTop + 4, .55f, footerY - bodyTop - 15, RULE);
-                overview.paint(mouseX, mouseY, focus);
-            }
-            inspector.paint(mouseX, mouseY, focus);
-            if (!particles) details.paintItemExample(context, inspector, scale);
+    private void paintContents(DrawContext context,float mouseX,float mouseY){
+        var r=Ui.renderer();
+        float left=frame.x+padding,right=frame.right()-padding,cy=transferBox.cy();
+        String focus=keyboardFocus?focused:null;
+        float reveal=leaveAt!=0?Math.clamp((leaveAt-System.nanoTime())/105_000_000f,0f,1f):closing||fromWorld?1:1-enterOffset;
+        float artStart=left+95;
+        boolean decorated=ClubConfig.get().showMenuDecorations();
+        if(decorated)cards.headerArt(context,artStart,cy,(legacyCap==null?mainSearch.x:legacyCap.x)-artStart,
+                windowFocused && ClubConfig.get().animateMenu());
+        boolean brandHot=catalogue() && (brandBox.contains(mouseX,mouseY)||"theme".equals(focus));
+        float brandHover=motion.hover("theme",brandHot);
+        float brandSize=17.6f+brandHover*.9f;
+        if(decorated)MenuOrnaments.ORBIT.draw(context,left+8.8f,cy);
+        cards.glyph(IconGlyph.LOGO,left+8.8f-brandSize*.5f,cy-brandSize*.5f,brandSize,Color.lerp(menuAccent(),TEXT,brandHover*.33f));
+        if("theme".equals(focus))r.border(brandBox.x,brandBox.y,brandBox.w,brandBox.h,5,.65f,menuAccent());
+        float brandX=left+22.5f;
+        text("Club",brandX,cy,TITLE,15.2f,TEXT);
+        text("Client",brandX+Ui.text().width("Club",TITLE,15.2f),cy,TITLE,15.2f,menuColor(0xFFFA9AB9,0xFFC5B7E5));
+        r.rect(frame.x,frame.y+38,frame.w,.5f,RULE);
+        boolean transferHot=transferBox.contains(mouseX,mouseY)||"transfer".equals(focus);
+        float hover=motion.hover("transfer",transferHot);
+        r.roundedRect(transferBox.x,transferBox.y,transferBox.w,transferBox.h,5.4f+5.1f*skyWeight(),Color.lerp(0x0BFFFFFF,0x24FFFFFF,hover));
+        r.border(transferBox.x,transferBox.y,transferBox.w,transferBox.h,5.4f+5.1f*skyWeight(),.55f,"transfer".equals(focus)?ClubMenuScreen.menuAccent():LINE);
+        cards.glyph(IconGlyph.CC_TRANSFER,transferBox.x+7,cy-5,10,transferHot?ClubMenuScreen.menuAccent():TEXT);
+        if(transferBox.w>35)text(fit("Settings Transfer",BODY,8.35f,transferBox.w-24),transferBox.x+21,cy,BODY,8.35f,TEXT);
+        if(legacyCap!=null){
+            boolean hot=legacyCap.contains(mouseX,mouseY)||"cap".equals(focus);
+            r.roundedRect(legacyCap.x,legacyCap.y,legacyCap.w,legacyCap.h,4,hot?ClubMenuScreen.menuHover():FIELD);
+            center("FPS",legacyCap.cx(),cy,BODY,8,hot?ClubMenuScreen.menuAccent():TEXT);
         }
-        if (searchBox != null) field().paint(searchBox, particles ? "Find particle" : "Search modules",
-                !popover() && "search".equals(focused), !popover() && searchBox.contains(mouseX, mouseY), motion);
+        Box global=mainSearch;
+        search.paint(global,"Search modules",catalogue()&&"search".equals(focused),global.contains(mouseX,mouseY),motion);
+        boolean hidden=contextBox!=null&&contextBox.contains(mouseX,mouseY);
+        cards.pointer(hidden?-1:mouseX,hidden?-1:mouseY);
+        overview.paint(hidden?-1:mouseX,hidden?-1:mouseY,catalogue()?focus:null);
+        paintDividers(context);
+        themeHint=searchHint=null;
+        r.rect(left,footerY,right-left,.5f,RULE);
+        paintExit(mouseX,mouseY);
+        String warning=ClubConfig.saveWarning();
+        Module m=cards.hinted()!=null?cards.hinted():selected;
+        String inline=details.captureHint();
+        if(inline==null&&selected!=null&&"Zoom".equals(selected.name()))inline=details.keyNotice();
+        if(warning!=null||inline!=null){
+            text(fit(warning!=null?warning:inline,BODY,8.7f,exitBox.x-left-4),left,exitBox.cy(),BODY,8.7f,warning!=null?WARN:ClubMenuScreen.menuAccent());
+        } else if(brandHot){
+            String hint=Words.ru()?(stars()?"Созвездие   ·   Сменить на «Сакуру»":"Сакура   ·   Сменить на «Созвездие»")
+                    :(stars()?"Constellation   ·   Switch to Sakura":"Sakura   ·   Switch to Constellation");
+            text(hint,left,exitBox.cy(),BODY,9,menuAccent());
+        } else if(signalAt>0&&System.nanoTime()-signalAt<1_100_000_000L){
+            text(Words.ru()?"Пробный сигнал износа":"Wear alert test",left,exitBox.cy(),BODY,9,ClubMenuScreen.menuAccent());
+        } else if(particles) {
+            text((Words.ru()?"Скрыто частиц · ":"Hidden particles · ")+ClubConfig.get().particles.hidden.size(),left,exitBox.cy(),BODY,9,MUTED);
+        } else if(m!=null){
+            float cx=left+5,mid=exitBox.cy();
+            r.border(cx-3.5f,mid-3.5f,7,7,3.5f,.65f,ClubMenuScreen.menuAccent());
+            r.circle(cx,mid-1.6f,.46f,ClubMenuScreen.menuAccent());r.rect(cx-.36f,mid-.3f,.72f,2,ClubMenuScreen.menuAccent());
+            String label=Words.text(MenuCatalog.label(m));
+            text(label,cx+9,mid,TITLE,8.6f,TEXT);
+            float start=cx+14+Ui.text().width(label,TITLE,8.6f);
+            String tip=MenuCards.tip(m);
+            if(itemPreview()!=null)tip=Words.ru()?"Удерживайте H для просмотра в мире":"Hold H to view in the world";
+            text(fit(tip,BODY,8.25f,exitBox.x-start-2),start,mid,BODY,8.25f,MUTED);
+        }else paintHints(left);
+        if(catalogue() && warning==null && inline==null && m==null && !brandHot
+                && (signalAt==0||System.nanoTime()-signalAt>=1_100_000_000L)){
+            boolean active=appearanceBox.contains(mouseX,mouseY)||"appearance".equals(focus);
+            float hot=motion.hover("appearance",active);
+            var b=appearanceBox;
+            r.rect(b.right()+2,b.cy()-3.5f,.55f,7,0x23FFFFFF);
+            r.roundedRect(b.x,b.y,b.w,b.h,5,Color.scaleAlpha(menuHover(),hot));
+            if("appearance".equals(focus))r.border(b.x,b.y,b.w,b.h,5,.65f,menuAccent());
+            int ink=Color.lerp(ClubConfig.get().menuLite?menuAccent():MUTED,TEXT,hot);
+            cards.glyph(IconGlyph.CC_ADJUST,b.x+6,b.cy()-5,10,ink);
+            if(b.w>25)text(Words.ru()?"Оформление":"Appearance",b.x+19,b.cy(),BODY,8.35f,ink);
+        }
+        if(contextBox!=null){
+            r.pushOpacity(reveal);
+            try { paintSettings(context,mouseX,mouseY,focus); } finally {r.popOpacity();}
+        }
+    }
 
-        if (catalogVisible() || animationSelected() || ClubConfig.saveWarning() != null)
-            r.rect(left, footerY, right - left, .75f, RULE);
-        if (catalogue()) paintExit(mouseX, mouseY);
-        String readOnly = ClubConfig.saveWarning();
-        if (readOnly == null && catalogue() && resultCount > 0) {
-            int first = Math.round(overview.scrollOffset() / CATALOG_ROW) * columns;
-            int last = Math.min(resultCount, first + Math.round(overview.bounds().h / CATALOG_ROW) * columns);
-            text((first + 1) + "–" + last + (Words.ru() ? " из " : " of ") + resultCount, left, exitBox.cy(), REGULAR, 8.8f, MUTED);
-            String hints = "search".equals(focused) ? "Enter   Select result"
-                    : focused == null ? "Tab   Navigate     /   Search"
-                    : focused.startsWith("toggle/") ? "Space / Enter   Toggle"
+    private void paintSettings(DrawContext context,float mouseX,float mouseY,String focus) {
+        var r=Ui.renderer();
+        ClubSurfaces.menuPopover(r,contextBox.x,contextBox.y,contextBox.w,contextBox.h,skyWeight());
+        Module current=particles?particleModule:selected;
+        cards.symbol(current,contextBox.x+9,contextBox.y+14,11.8f,ClubMenuScreen.menuAccent(),1);
+        text(fit(MenuCatalog.label(current),TITLE,10.4f,contextBox.w-58),contextBox.x+25,contextBox.y+14,TITLE,10.4f,TEXT);
+        Box b=popupClose();
+        boolean focusedClose=particles?"back".equals(focus):"popup/close".equals(focus);
+        float hot=motion.hover("popup/close",focusedClose||b.contains(mouseX,mouseY));
+        r.roundedRect(b.cx()-7,b.cy()-7,14,14,4,Color.lerp(0x0FFFFFFF,ClubMenuScreen.menuHover(),hot));
+        if(focusedClose)r.border(b.cx()-7,b.cy()-7,14,14,4,.65f,ClubMenuScreen.menuAccent());
+        int ink=Color.lerp(MUTED,TEXT,hot);
+        r.line(b.cx()-2.35f,b.cy()-2.35f,b.cx()+2.35f,b.cy()+2.35f,.83f,ink);
+        r.line(b.cx()-2.35f,b.cy()+2.35f,b.cx()+2.35f,b.cy()-2.35f,.83f,ink);
+        r.rect(contextBox.x+9,contextBox.y+26,contextBox.w-18,.5f,RULE);
+        if(particles){
+            particleSearch.paint(searchBox,"Find particle","search".equals(focused),searchBox.contains(mouseX,mouseY),motion);
+            details.particleBar(contextBox,mouseX,mouseY,focus,false);
+        }
+        inspector.paint(mouseX,mouseY,focus);
+        if(itemPreview()!=null)details.renderHands(context,inspector);
+    }
+
+    private Box popupClose(){return new Box(contextBox.right()-25,contextBox.y+3,22,22);}
+
+    private void paintDividers(DrawContext context) {
+        var r=Ui.renderer();
+        Box area=overview.bounds();
+        boolean grouped=search.value().isBlank() && ClubConfig.get().showMenuDecorations();
+        if(columns==2){
+            float x=frame.cx(), fade=Math.min(66,area.h()*.24f);
+            float gap=grouped&&area.h()>200&&overview.scrollThumb()==null?16:0;
+            float run=area.h()*.5f-fade-gap;
+            r.gradient(x,area.y(),.55f,fade,0,0x00FFFFFF,0x22FFFFFF,Axis.VERTICAL);
+            r.rect(x,area.y()+fade,.55f,run,0x22FFFFFF);
+            r.rect(x,area.cy()+gap,.55f,run,0x22FFFFFF);
+            r.gradient(x,area.bottom()-fade,.55f,fade,0,0x22FFFFFF,0x00FFFFFF,Axis.VERTICAL);
+            if(gap>0)MenuOrnaments.CENTRE.draw(context,x+.275f,area.cy());
+        }
+        if(!grouped)return;
+        // The list advances its wheel animation during paint. Use the resulting offset.
+        for(Box title:groupTitles){
+            float cy=title.cy()-overview.scrollOffset();
+            if(cy-4<area.y()||cy+4>area.bottom())continue;
+            float cx=title.x()+CATEGORY_ICON_X;
+            float sky=skyWeight();
+            if(sky>0){
+                for(int step=-2;step<=2;step++){
+                    float extent=2.2f-.72f*Math.abs(step);
+                    r.rect(cx-extent,cy+step*.72f-.36f,extent*2,.76f,Color.scaleAlpha(0xFFC5B7E5,sky));
+                }
+            }
+            if(sky<1)MenuOrnaments.BLOSSOM.draw(context,cx,cy);
+            MenuOrnaments.RULE_END.draw(context,title.right()-18.5f,cy);
+        }
+    }
+
+    private void paintHints(float left) {
+        if ("search".equals(focused)) {
+            if (resultCount > 0) shortcut(left, "Enter", Words.ru() ? "К результату" : "Select result");
+        } else if (keyboardFocus && focused != null) {
+            String hint = focused.startsWith("filter/") ? (Words.ru() ? "← →   Категория     Enter   К модулям" : "← →   Category     Enter   Modules")
                     : !focused.startsWith("name/") ? "Enter   Select"
                     : overview.entry(toggleId(focused.substring(5))) == null ? "Space / Enter   Open"
                     : "Arrows   Navigate     Space   Toggle     Enter   Open";
-            float room = exitBox.x - left - 72;
-            if (room >= Ui.text().width(Words.text(hints), REGULAR, 8.6f))
-                right(hints, exitBox.x - 10, exitBox.cy(), REGULAR, 8.6f, MUTED);
-        }
-        if (readOnly != null && !animationSelected())
-            text(fit(readOnly, REGULAR, 10.75f, exitBox.x - left - 7), left, exitBox.cy(), REGULAR, 10.75f, WARN);
-        if (contextBox != null) {
-            float reveal = closing ? 1 : 1 - enterOffset;
-            r.roundedRect(frame.x, frame.y, frame.w, frame.h, 8,
-                    Color.scaleAlpha(resultCount == 1 ? 0x18201620 : 0x48201620, reveal));
-            paintExit(mouseX, mouseY);
-            if (readOnly == null && exitBox.x - left > 126) {
-                String hint = details.capturing() ? "Esc   Cancel key assignment" : "Tab   Next control";
-                text(hint, left, exitBox.cy(), REGULAR, 8.8f, MUTED);
-            }
-            // Fade only the card. Neither its controls nor the underlying list move.
-            r.pushOpacity(.28f + .72f * reveal);
-            try {
-                paintSettings(context, mouseX, mouseY, focus);
-            } finally {
-                r.popOpacity();
+            float room = exitBox.x - left - 5;
+            if (Ui.text().width(Words.text(hint), BODY, 9) > room) hint = "Enter   Select";
+            text(hint, left, exitBox.cy(), BODY, 9, MUTED);
+        } else {
+            float pen = shortcut(left, "Tab", Words.ru() ? "Переход" : "Navigate");
+            Ui.renderer().rect(pen-7,exitBox.cy()-3.5f,.55f,7,0x23FFFFFF);
+            float start=pen;
+            pen = shortcut(pen, "/", Words.ru() ? "Поиск" : "Search");
+            searchHint=new Box(start-2,exitBox.cy()-10,pen-start-9,20);
+            if(pen+65<appearanceBox.x) {
+                Ui.renderer().rect(pen-7,exitBox.cy()-3.5f,.55f,7,0x23FFFFFF);
+                float next=shortcut(pen,THEME_KEYS,Words.ru()?"Тема":"Theme");
+                themeHint=new Box(pen-2,exitBox.cy()-10,next-pen-9,20);
             }
         }
     }
 
-    private void paintSettings(DrawContext context, float mouseX, float mouseY, String focus) {
-        var r = Ui.renderer();
-        ClubSurfaces.panel(r, contextBox.x, contextBox.y, contextBox.w, contextBox.h, 7, true);
-        boolean icon = IconGlyph.available();
-        if (icon) selected.icon().draw(headerUi, contextBox.x+12, contextBox.y+8, 14,
-                Color.scaleAlpha(ACCENT, r.currentOpacity()));
-        float titleX = contextBox.x + (icon ? 31 : 11);
-        text(fit(MenuCatalog.label(selected), SEMIBOLD, 12, popupClose().x - titleX - 3),
-                titleX, contextBox.y + 15, SEMIBOLD, 12, TEXT);
-        Box close = popupClose();
-        boolean closeFocus = "popup/close".equals(focus);
-        float hot = motion.hover("popup/close", closeFocus || close.contains(mouseX, mouseY));
-        r.roundedRect(close.cx() - 8, close.cy() - 8, 16, 16, 4, Color.lerp(0x16FFDBE7, HOVER, hot));
-        if (closeFocus) r.border(close.x, close.y, close.w, close.h, 5, .8f, ACCENT);
-        int ink = Color.lerp(MUTED, TEXT, hot);
-        r.line(close.cx()-3, close.cy()-3, close.cx()+3, close.cy()+3, .95f, ink);
-        r.line(close.cx()-3, close.cy()+3, close.cx()+3, close.cy()-3, .95f, ink);
-        r.rect(contextBox.x+12, contextBox.y+28, contextBox.w-24, .6f, 0x456F5464);
-        inspector.paint(mouseX, mouseY, focus);
-        details.paintItemExample(context, inspector, scale);
+    private float shortcut(float x, String key, String title) {
+        float width = THEME_KEYS.equals(key) ? 22 : Math.max(14, Ui.text().width(key, BODY, 7.8f) + 8);
+        float end = x + width + 5 + Ui.text().width(title, BODY, 8.35f);
+        if (end > exitBox.x - 5) return exitBox.x;
+        keycap(new Box(x, exitBox.cy() - 6, width, 12), key, false);
+        text(title, x + width + 5, exitBox.cy(), BODY, 8.35f, MUTED);
+        return end + 14;
     }
 
-    private void paintBack(float mouseX, float mouseY) {
-        button(backBox, "Modules · Esc", "back", mouseX, mouseY);
-        chevronBack(backBox.x + 7, backBox.cy(), MUTED);
-    }
-
-    private Box popupClose() { return new Box(contextBox.right() - 28, contextBox.y() + 4, 22, 22); }
-
-    private void paintFilter(Filter filter, float mouseX, float mouseY) {
-        Box b = filterBoxes[filter.ordinal()];
+    static void keycap(Box key, String label, boolean hot) {
         var r = Ui.renderer();
-        boolean focus = keyboardFocus && filterId(filter).equals(focused);
-        float hot = motion.hover(filterId(filter), b.contains(mouseX, mouseY));
-        if (hot > 0) r.roundedRect(b.x, b.y, b.w, b.h, 4, Color.scaleAlpha(0x17FFD0E4, hot));
-        if (focus) r.border(b.x, b.y, b.w, b.h, 4, 1, ACCENT);
-        center(filter.label, b.cx(), b.cy(), MEDIUM, 9.5f, filter == this.filter ? TEXT : Color.lerp(MUTED, TEXT, hot));
+        r.gradient(key.x, key.y, key.w, key.h, 3.5f, hot ? ClubMenuScreen.menuHover() : 0x17F4F4FF,
+                hot ? 0x17FFCCDC : 0x0AF4F4FF, Axis.VERTICAL);
+        r.border(key.x, key.y, key.w, key.h, 3.5f, .5f, hot ? 0x51FFC8DD : 0x20ECEEFF);
+        if (THEME_KEYS.equals(label)) {
+            // The compact typeface lacks the left-arrow glyph. Draw a symmetric pair.
+            for (int direction = -1; direction <= 1; direction += 2) {
+                float tip = key.cx() + direction * 7.3f;
+                float tail = key.cx() + direction * 1.15f;
+                float y = key.cy();
+                r.line(tail, y, tip, y, .87f, MUTED);
+                r.line(tip - direction * 2.45f, y - 2.3f, tip, y, .87f, MUTED);
+                r.line(tip - direction * 2.45f, y + 2.3f, tip, y, .87f, MUTED);
+            }
+        } else center(label, key.cx(), key.cy(), BODY, 7.8f, TEXT);
     }
 
     private void paintExit(float mouseX, float mouseY) {
         String action = catalogue() ? ("search".equals(focused) ? "Exit search" : "Back to game") : details.capturing() ? "Cancel" : "Modules";
-        float textWidth = Ui.text().width(Words.text(action), MEDIUM, 9.5f);
-        Box key = new Box(exitBox.right() - textWidth - 30, exitBox.cy() - 7, 23, 14);
+        float textWidth = Ui.text().width(Words.text(action), BODY, 8.7f);
+        Box key = new Box(exitBox.right() - textWidth - 30, exitBox.cy() - 6, 23, 12);
         boolean hot = exitBox.contains(mouseX, mouseY);
         var r = Ui.renderer();
-        r.roundedRect(key.x, key.y, key.w, key.h, 5, hot ? HOVER : 0xFF322A2F);
-        r.border(key.x, key.y, key.w, key.h, 5, .55f, RULE);
+        keycap(key, "Esc", hot);
         if (keyboardFocus && "exit".equals(focused))
-            r.border(exitBox.x, exitBox.y, exitBox.w, exitBox.h, 6, .75f, ACCENT);
-        center("Esc", key.cx(), key.cy(), MEDIUM, 8.8f, TEXT);
-        text(action, key.right() + 6, key.cy(), MEDIUM, 9.5f, hot ? ACCENT : TEXT);
+            r.border(exitBox.x, exitBox.y, exitBox.w, exitBox.h, 6, .75f, ClubMenuScreen.menuAccent());
+        text(action, key.right() + 6, key.cy(), BODY, 8.7f, hot ? ClubMenuScreen.menuAccent() : TEXT);
     }
 
     private void button(Box b, String title, String id, float mx, float my) {
         boolean hover = b.contains(mx, my), focus = keyboardFocus && id.equals(focused);
-        if (focus) Ui.renderer().border(b.x, b.y, b.w, b.h, 5, 1, ACCENT);
-        center(title, b.cx() + 4, b.cy(), MEDIUM, 9.5f, hover || focus ? ACCENT : TEXT);
+        if (focus) Ui.renderer().border(b.x, b.y, b.w, b.h, 5, 1, ClubMenuScreen.menuAccent());
+        center(title, b.cx() + 4, b.cy(), BODY, 9.5f, hover || focus ? ClubMenuScreen.menuAccent() : TEXT);
     }
 
     static void state(Box b, String label, boolean on) {
         var chip = new Box(b.right() - 42, b.cy() - 9, 33, 18);
         var r = Ui.renderer();
-        r.roundedRect(chip.x, chip.y, chip.w, chip.h, 5, on ? ClubSurfaces.SELECTED : FIELD);
+        r.roundedRect(chip.x, chip.y, chip.w, chip.h, 5, on ? ClubMenuScreen.menuSelection() : FIELD);
         if (!on) r.border(chip.x, chip.y, chip.w, chip.h, 5, .6f, RULE);
-        center(label, chip.cx(), chip.cy(), MEDIUM, 11, on ? TEXT : MUTED);
+        center(label, chip.cx(), chip.cy(), BODY, 11, on ? TEXT : MUTED);
     }
 
     static void chevron(float x, float y, int c) {
@@ -641,27 +772,60 @@ public final class ClubMenuScreen extends Screen {
     }
 
     static void drawLiteral(String s, float x, float cy, Weight weight, float size, int color, Align align) {
-        float top = cy - Ui.text().lineHeight(weight, size) / 2;
+        // Centre around the visible capitals, using the same baseline as the HUD.
+        float top = cy + .35f * size - Ui.text().ascent(weight, size);
         Ui.text().draw(s, x, top, TextStyle.of(weight, size, Color.scaleAlpha(color, Ui.renderer().currentOpacity())).align(align));
     }
 
     private boolean click(double mouseX, double mouseY, int button) {
-        if (closing) return true;
+        if (closing || closeOnRelease || viewingItems) return true;
+        if (activeSlider != null || searchDrag || overview.dragging() || inspector.dragging()) return true;
         layout();
+        shiftTap.cancel();
+        scrolled = null;
+        deferredShift = null;
         pointerMoved = true;
+        details.commitNumber();
         double x = mouseX / scale, y = mouseY / scale;
         keyboardFocus = false;
-        if (popover() && (contextBox == null || !contextBox.contains(x, y))) {
-            if (button == 0 && exitBox.contains(x, y) && details.capturing()) {
-                details.cancelBinding();
-                dirty = true;
-            } else goBack();
-            return true;
+        if(leaveAt!=0){goBack();layout();}
+        if(contextBox!=null&&!contextBox.contains(x,y)){
+            if(button==0 && exitBox.contains(x,y)){if(details.capturing())details.cancelBinding();else fadeBack();return true;}
+            if(selected==APPEARANCE && (appearanceBox.contains(x,y) || button==1 && brandBox.contains(x,y))){
+                fadeBack();return true;
+            }
+            boolean repeat=selected!=null && overview.visibleBox(nameId(selected.name()))!=null
+                    && overview.visibleBox(nameId(selected.name())).contains(x,y);
+            boolean sameParticle=particles && overview.visibleBox(nameId(MenuCatalog.PARTICLES))!=null
+                    && overview.visibleBox(nameId(MenuCatalog.PARTICLES)).contains(x,y);
+            var prior=overview.at(x,y);
+            goBack();layout();
+            if(sameParticle||(repeat&&prior!=null&&prior.id().startsWith("name/")))return true;
+        }
+        if(catalogue() && (button==1 && brandBox.contains(x,y) || button==0 && appearanceBox.contains(x,y))){
+            details.cancelBinding();showDetails(APPEARANCE);return true;
         }
         if (button == 0) {
-            if (popover() && popupClose().contains(x, y)) { goBack(); return true; }
-            if (catalogue() && exitBox.contains(x, y)) { exit(); return true; }
+            if (contextBox!=null && popupClose().contains(x,y)) {fadeBack();return true;}
+            if (catalogue() && (brandBox.contains(x,y) || themeHint!=null && themeHint.contains(x,y))) {
+                changeTheme();return true;
+            }
+            if (catalogue() && transferBox.contains(x,y)) {details.cancelBinding();openTransfer();return true;}
+            if (catalogue() && legacyCap!=null && legacyCap.contains(x,y)) {showDetails(capModule);return true;}
+            if (particles && details.particleBar(contextBox,(float)x,(float)y,null,true)){
+                dirty=true;focused=null;return true;
+            }
+            if (catalogue() && exitBox.contains(x, y)) {
+                if ("search".equals(focused)) exit();
+                else closeOnRelease = true;
+                return true;
+            }
             if (!catalogVisible() && backBox.contains(x, y)) { goBack(); return true; }
+            if (catalogue() && searchHint!=null && searchHint.contains(x,y)) {
+                endDrag();
+                focusControl("search");
+                return true;
+            }
             if (!popover() && searchBox != null && searchBox.contains(x, y)) {
                 details.cancelBinding();
                 focused = "search";
@@ -673,23 +837,30 @@ public final class ClubMenuScreen extends Screen {
                 searchDrag = true;
                 return true;
             }
-            if (catalogVisible() && !popover()) for (Filter tab : Filter.values()) {
-                if (!filterBoxes[tab.ordinal()].contains(x, y)) continue;
-                selectFilter(tab);
-                focused = null;
-                return true;
-            }
         }
         focused = null;
-        if (button == 0 && (inspector.pressScrollbar(x, y) || !popover() && overview.pressScrollbar(x, y))) return true;
+        if (button == 0) {
+            if (inspector.pressScrollbar(x, y)) scrolled = inspector;
+            else if (catalogue() && overview.pressScrollbar(x, y)) scrolled = overview;
+            if (scrolled != null) return true;
+        }
         var hit = inspector.at(x, y);
-        if (hit == null && !popover()) hit = overview.at(x, y);
+        if (hit == null && catalogue()) hit = overview.at(x, y);
         if (details.capturing() && (hit == null || !hit.id().equals("details/key"))) {
             details.cancelBinding();
             dirty = true;
         }
-        boolean opensSettings = button == 1 && hit != null && hit.id().startsWith("name/");
+        if(button==1 && hit!=null && hit.id().startsWith("name/")) {
+            for(Module m:visibleModules)if(hit.id().equals(nameId(m.name()))){
+                if(MenuCards.shortcut(m.name())!=null)quick(m);
+                else if(!MenuCards.simple(m.name()))activateModule(m);
+                dirty=true;return true;
+            }
+        }
+        boolean opensSettings = button == 1 && hit != null && (hit.id().startsWith("name/") || hit.id().startsWith("arrow/"));
         if (hit != null && (button == 0 || opensSettings)) {
+            focused = hit.id().equals("catalog/inspect") ? overview.firstTarget() : MenuNavigation.anchor(hit.id());
+            if(hit.id().equals("preview/scene"))details.grab(hit.box(),x,y);
             if (hit.drag() != null) {
                 activeSlider = hit;
                 moveSlider(x);
@@ -703,6 +874,7 @@ public final class ClubMenuScreen extends Screen {
     private boolean drag(double mx, double my, int button) {
         if (closing) return true;
         if (button != 0) return false;
+        if(details.moveHand(mx/scale,my/scale))return true;
         if (overview.dragScrollbar(my / scale) || inspector.dragScrollbar(my / scale)) return true;
         if (searchDrag) {
             field().drag(searchBox, mx / scale);
@@ -719,11 +891,17 @@ public final class ClubMenuScreen extends Screen {
     }
 
     private boolean release(int button) {
+        details.releaseHand();
         if (closing) return true;
         if (button != 0) return false;
+        if (closeOnRelease) {
+            closeOnRelease = false;
+            close();
+            return true;
+        }
         searchDrag = false;
         details.releaseTest();
-        if (overview.releaseScrollbar() || inspector.releaseScrollbar()) return true;
+        if (overview.releaseScrollbar() | inspector.releaseScrollbar()) return true;
         if (activeSlider == null) return false;
         commitSlider();
         return true;
@@ -735,24 +913,70 @@ public final class ClubMenuScreen extends Screen {
         activeSlider = null;
     }
 
+    private boolean endDrag() {
+        details.releaseHand();
+        boolean dragging = activeSlider != null || searchDrag;
+        searchDrag = false;
+        commitSlider();
+        details.releaseTest();
+        boolean scrollbar = overview.releaseScrollbar() | inspector.releaseScrollbar();
+        return dragging || scrollbar;
+    }
+
     private void exit() {
         if (catalogue() && "search".equals(focused)) { focused = null; keyboardFocus = false; }
+        else if(catalogue()&&!search.value().isBlank()){clearSearch();focused=null;}
         else if (catalogue()) close();
-        else goBack();
+        else fadeBack();
     }
 
     private boolean press(int key, int scan, int mods) {
-        if (closing) return true;
+        if (closing || closeOnRelease) return true;
+        if(details.numberKey(key))return true;
+        if (viewingItems) {
+            if (key == GLFW_KEY_ESCAPE || key == GLFW_KEY_TAB) viewingItems=false;
+            return true;
+        }
         layout();
         boolean repeat = !pressedKeys.add(key);
-        if (details.capturing()) {
+        boolean menuKey = matchesMenuKey(key, scan, mods);
+        if (!menuKey && key == GLFW_KEY_H && mods == 0 && itemPreview()!=null) {
+            endDrag();
+            viewingItems=true;
+            return true;
+        }
+        boolean shift = key == GLFW_KEY_LEFT_SHIFT || key == GLFW_KEY_RIGHT_SHIFT;
+        boolean menuShift = menuKey && shift;
+        if (!repeat) {
+            deferredShift = null;
+            shiftTap.press(key, menuShift && !pressedKeys.contains(GLFW_KEY_TAB) && !details.capturing());
+        }
+        if (key == GLFW_KEY_TAB) {
+            shiftTap.cancel();
+            deferredShift = null;
             if (!repeat) {
-                details.capture(key, matchesMenuKey(key, scan, mods), inputKey(key, scan, mods));
-                dirty = true;
+                endDrag();
+                if (details.capturing()) {
+                    details.cancelBinding();
+                    dirty = true;
+                }
+                cycle((mods & GLFW_MOD_SHIFT) != 0 ? -1 : 1);
             }
             return true;
         }
-        if (matchesMenuKey(key, scan, mods) && (key >= GLFW_KEY_F1 || !"search".equals(focused))) {
+        if (details.capturing()) {
+            if (!repeat) {
+                // A Shift tap may bind Shift. Wait for key-up so Shift+Tab never edits a binding.
+                if (shift) deferredShift = new DeferredShift(key, menuKey, inputKey(key, scan, mods));
+                else {
+                    details.capture(key, menuKey, inputKey(key, scan, mods));
+                    dirty = true;
+                }
+            }
+            return true;
+        }
+        if (menuShift) return true;
+        if (menuKey && (key >= GLFW_KEY_F1 || !"search".equals(focused))) {
             if (!repeat) {
                 ClubClient.consumeMenuKeyPress();
                 close();
@@ -761,58 +985,65 @@ public final class ClubMenuScreen extends Screen {
         }
         if (key == GLFW_KEY_ESCAPE) {
             if (repeat) return true;
-            if ("search".equals(focused)) { focused = null; keyboardFocus = false; return true; }
+            if (endDrag()) return true;
+            if ("search".equals(focused)) { if(!field().value().isBlank())clearSearch();focused = null; keyboardFocus = false; return true; }
             String dismissed = details.dismissChoice();
             if (dismissed != null) {
-                if (keyboardFocus) focused = dismissed;
+                focused = dismissed;
                 dirty = true;
                 revealFocus();
             }
             else exit();
             return true;
         }
-        if (key == GLFW_KEY_TAB) {
-            if (!repeat) cycle((mods & GLFW_MOD_SHIFT) != 0 ? -1 : 1);
-            return true;
-        }
         if (key == GLFW_KEY_SLASH && !popover() && !"search".equals(focused) && searchBox != null) {
-            focused = "search";
-            keyboardFocus = true;
+            endDrag();
+            focusControl("search");
             suppressSlash = true;
             return true;
         }
+        if (activeSlider != null || overview.dragging() || inspector.dragging()) return true;
         if ("search".equals(focused)) {
             if ((key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER || key == GLFW_KEY_DOWN) && !repeat) {
                 String first = (particles ? inspector : overview).firstTarget();
-                if (first != null) {
-                    focused = first;
-                    keyboardFocus = true;
-                    revealFocus();
+                if(first!=null){
+                    focusControl(first);
+                    if(!particles&&key!=GLFW_KEY_DOWN){
+                        var e=overview.entry(first);
+                        if(e!=null&&e.action()!=null){e.action().run();dirty=true;}
+                    }
                 }
                 return true;
             }
+            if (key == GLFW_KEY_UP) { cycle(-1); return true; }
             String before = field().value();
             boolean handled = field().key(key, mods, client.keyboard);
             if (!before.equals(field().value())) changedQuery();
             return handled;
         }
+        if(catalogue() && (!keyboardFocus || focused==null) && mods==0
+                && (key==GLFW_KEY_LEFT || key==GLFW_KEY_RIGHT)) {
+            if(!repeat)changeTheme();
+            return true;
+        }
         if (focused == null) return false;
         boolean activate = key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER || key == GLFW_KEY_SPACE;
-        if (activate && repeat) return true;
+        if (activate && (repeat || !keyboardFocus)) return true;
         if (activate && focused.equals("back")) { goBack(); return true; }
         if (activate && focused.equals("popup/close")) { goBack(); return true; }
         if (activate && focused.equals("exit")) { exit(); return true; }
-        layout();
-        if (catalogVisible() && !popover() && activate) for (Filter tab : Filter.values()) {
-            if (!filterId(tab).equals(focused)) continue;
-            selectFilter(tab);
-            return true;
-        }
+        if(activate&&"theme".equals(focused)){changeTheme();return true;}
+        if(activate&&"appearance".equals(focused)){showDetails(APPEARANCE);return true;}
+        if(activate&&"transfer".equals(focused)){openTransfer();return true;}
+        if(activate&&"cap".equals(focused)&&capModule!=null){showDetails(capModule);return true;}
+        if(activate&&particles&&details.barAction(focused)){dirty=true;return true;}
         var entry = focusedEntry();
-        if (catalogue() && (focused.startsWith("name/") || focused.startsWith("toggle/"))) {
-            if (key == GLFW_KEY_SPACE && focused.startsWith("name/")) {
+        if (catalogue() && focused.startsWith("name/")) {
+            if (key == GLFW_KEY_SPACE) {
                 var toggle = overview.entry(toggleId(focused.substring(5)));
-                if (toggle != null && toggle.action() != null) { toggle.action().run(); dirty = true; }
+                if (toggle != null) {
+                    if (toggle.action() != null) { toggle.action().run(); dirty = true; }
+                }
                 else if (entry != null && entry.action() != null) entry.action().run();
                 return true;
             }
@@ -822,11 +1053,13 @@ public final class ClubMenuScreen extends Screen {
             }
         }
         if ((key == GLFW_KEY_LEFT || key == GLFW_KEY_RIGHT) && entry != null && entry.step() != null) {
+            focusControl(entry.id());
             entry.step().accept(key == GLFW_KEY_RIGHT ? 1 : -1);
             dirty = true;
             return true;
         }
         if ((key == GLFW_KEY_HOME || key == GLFW_KEY_END) && entry != null && entry.drag() != null) {
+            focusControl(entry.id());
             entry.drag().accept(key == GLFW_KEY_HOME ? 0f : entry.box().w());
             if (entry.id().startsWith("setting/")) ClubConfig.save();
             dirty = true;
@@ -839,7 +1072,7 @@ public final class ClubMenuScreen extends Screen {
         if (activate && entry != null && entry.action() != null) {
             entry.action().run();
             dirty = true;
-            if (!catalogVisible() || !entry.id().startsWith("name/")) revealFocus();
+            if (client.currentScreen == this) revealFocus();
             return true;
         }
         return false;
@@ -855,56 +1088,68 @@ public final class ClubMenuScreen extends Screen {
                 case GLFW_KEY_LEFT -> i % columns == 0 ? i : i - 1;
                 default -> i % columns == columns - 1 ? i : i + 1;
             };
-            if (next < 0) focused = "search";
-            else if (next < visibleModules.size()) focused = nameId(visibleModules.get(next).name());
-            keyboardFocus = true;
-            revealFocus();
+            if(search.value().isBlank()&&columns==2){
+                next=switch(key){
+                    case GLFW_KEY_DOWN -> i%6==5?i+7:i+1;
+                    case GLFW_KEY_UP -> i%6==0?i-7:i-1;
+                    case GLFW_KEY_LEFT -> i%12>=6?i-6:i;
+                    default -> i%12<6?i+6:i;
+                };
+            }
+            if(next<0) focusControl("search");
+            else if (next < visibleModules.size()) focusControl(nameId(visibleModules.get(next).name()));
+            else focusControl(focused);
             return;
         }
     }
 
     private MenuList.Entry focusedEntry() {
         var hit = inspector.entry(focused);
-        return hit != null || popover() ? hit : overview.entry(focused);
+        return hit != null || !catalogue() ? hit : overview.entry(focused);
+    }
+
+    private List<String> tabOrder() {
+        if(popover())return MenuNavigation.order(MenuNavigation.Page.POPOVER,"",false,List.of(),inspector.targets());
+        var stops=new java.util.ArrayList<String>();
+        stops.add("search");
+        if(particles){
+            stops.addAll(details.barTargets());stops.addAll(inspector.targets());stops.add("back");
+        }else{
+            if(legacyCap!=null)stops.add("cap");
+            stops.add("theme");stops.add("appearance");stops.add("transfer");stops.addAll(overview.targets());stops.add("exit");
+        }
+        return stops;
     }
 
     private void cycle(int direction) {
         layout();
-        var ids = new ArrayList<String>();
-        if (!popover() && searchBox != null) ids.add("search");
-        if (!catalogVisible()) ids.add("back");
-        if (catalogVisible() && !popover() && search.value().isBlank()) addFilters(ids);
-        if (!popover()) overview.targets(ids);
-        inspector.targets(ids);
-        if (catalogVisible() && !popover() && !search.value().isBlank()) addFilters(ids);
-        if (popover()) ids.add("popup/close");
-        else if (catalogVisible()) {
-            ids.add("exit");
-        }
-        if (ids.isEmpty()) return;
-        int current = ids.indexOf(focused);
-        focused = ids.get(current < 0 ? (direction > 0 ? 0 : ids.size() - 1)
-                : Math.floorMod(current + direction, ids.size()));
+        String visible = scrolled == null ? null : scrolled.visibleTarget(direction);
+        focusControl(visible != null ? visible : MenuNavigation.next(tabOrder(), focused, direction));
+    }
+
+    private void focusControl(String id) {
+        if (id == null) return;
+        focused = id;
         keyboardFocus = true;
+        pointerMoved = false;
+        scrolled = null;
         revealFocus();
     }
 
     private void revealFocus() {
         layout();
+        scrollToFocus();
+    }
+
+    private void scrollToFocus() {
         if (inspector.entry(focused) != null) inspector.reveal(focused);
         else if (!popover()) overview.reveal(focused);
     }
 
-    private static void addFilters(ArrayList<String> ids) {
-        for (Filter tab : Filter.values()) ids.add(filterId(tab));
-    }
-
     private void changedQuery() {
+        scrolled = null;
         if (particles) inspector.resetScroll();
-        else {
-
-            overview.resetScroll();
-        }
+        else overview.resetScroll();
         dirty = true;
     }
 
@@ -915,6 +1160,7 @@ public final class ClubMenuScreen extends Screen {
     }
 
     private boolean type(String s) {
+        if(details.numberInput(s))return true;
         if (closing) return true;
         if (suppressSlash) {
             suppressSlash = false;
@@ -928,19 +1174,39 @@ public final class ClubMenuScreen extends Screen {
 
     private boolean releasedKey(int key) {
         pressedKeys.remove(key);
+        if (key == GLFW_KEY_H && viewingItems) { viewingItems=false; return true; }
+        if (deferredShift != null && deferredShift.code() == key) {
+            if (details.capturing()) {
+                details.capture(key, deferredShift.reserved(), deferredShift.input());
+                dirty = true;
+            }
+            deferredShift = null;
+            return true;
+        }
+        if (shiftTap.release(key) && !closing) {
+            ClubClient.consumeMenuKeyPress();
+            close();
+            return true;
+        }
         if (key == GLFW_KEY_SLASH) suppressSlash = false;
         if (key == GLFW_KEY_SPACE || key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER) details.releaseTest();
         return false;
     }
 
     @Override public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
-        if (closing) return true;
-        keyboardFocus = false;
+        if (closing || overview.dragging() || inspector.dragging()) return true;
         layout();
-        if (activeSlider == null) {
+        if (activeSlider == null && !searchDrag && !details.capturing()) {
             double px = x / scale, py = y / scale;
-            if (!inspector.scroll(px, py, vertical) && !popover())
-                overview.scroll(px, py, vertical);
+            MenuList moved = inspector.scroll(px, py, vertical) ? inspector
+                    : catalogue() && overview.scroll(px, py, vertical) ? overview : null;
+            if (moved != null) {
+                shiftTap.cancel();
+                pointerMoved = true;
+                keyboardFocus = false;
+                if (!"search".equals(focused)) focused = null;
+                scrolled = moved;
+            }
         }
         return true;
     }
@@ -948,22 +1214,39 @@ public final class ClubMenuScreen extends Screen {
     @Override public void mouseMoved(double mouseX, double mouseY) {
         if (closing) return;
         pointerMoved = true;
-        keyboardFocus = false;
     }
 
     @Override public void tick() {
         if (closing) return;
+        boolean focusedNow = client.isWindowFocused();
+        if (windowFocused && !focusedNow) {
+            closeOnRelease = false;
+            endDrag();
+            shiftTap.cancel();
+            deferredShift = null;
+            if (details.capturing()) {
+                details.cancelBinding();
+                dirty = true;
+            }
+            viewingItems = false;
+            pressedKeys.clear();
+            suppressSlash = false;
+        }
+        windowFocused = focusedNow;
         if (details.tick()) dirty = true;
     }
 
     @Override public void removed() {
+        details.releaseHand();details.commitNumber();
+        closeOnRelease = false;
+        shiftTap.cancel();
+        deferredShift = null;
         cursor.release();
         commitSlider();
         details.releaseTest();
-        details.closeExample();
-        animations.closePreview();
         overview.releaseScrollbar();
         inspector.releaseScrollbar();
+        viewingItems = false;
         pressedKeys.clear();
         suppressSlash = false;
         searchDrag = false;
@@ -975,14 +1258,22 @@ public final class ClubMenuScreen extends Screen {
     // Harness coordinates go through the same targets as real input.
     public double[] controlPoint(String id) {
         layout();
+        if ("back".equals(id)) return catalogVisible() ? null : backBox.toMc(scale);
+        if ("exit".equals(id)) return catalogue() ? exitBox.toMc(scale) : null;
         if ("search".equals(id)) return searchBox == null ? null : searchBox.toMc(scale);
         if ("popup/close".equals(id)) return contextBox == null ? null : popupClose().toMc(scale);
         if ("scrollbar".equals(id)) {
             var thumb = overview.scrollThumb();
             return thumb == null ? null : thumb.toMc(scale);
         }
-        if (catalogVisible()) for (Filter tab : Filter.values())
-            if (filterId(tab).equals(id)) return filterBoxes[tab.ordinal()].toMc(scale);
+        if ("theme".equals(id))return brandBox.toMc(scale);
+        if ("appearance".equals(id))return appearanceBox.toMc(scale);
+        if ("transfer".equals(id)||"name/Settings Transfer".equals(id))return transferBox.toMc(scale);
+        if ("cap".equals(id))return legacyCap==null?null:legacyCap.toMc(scale);
+        if (particles) {
+            var bar=details.barBox(contextBox,id);
+            if(bar!=null)return bar.toMc(scale);
+        }
         var b = inspector.visibleBox(id);
         if (b == null) b = overview.visibleBox(id);
         if (b == null && id.startsWith("toggle/") && (id.endsWith("/on") || id.endsWith("/off"))) {
@@ -1001,7 +1292,6 @@ public final class ClubMenuScreen extends Screen {
     public boolean detailFits() { layout(); return inspector.scrollThumb() == null; }
     public float catalogScroll() { return overview.scrollOffset(); }
     public boolean showsFocusRing() { return keyboardFocus && focused != null; }
-    public boolean visibleReplayFits() { return animationSelected() && animations.replayFits(); }
     public boolean canActivateControl(String id) { layout(); return inspector.canActivate(id) || overview.canActivate(id); }
 
     static String nameId(String module) { return "name/" + module; }

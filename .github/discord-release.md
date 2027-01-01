@@ -1,13 +1,7 @@
-If you’ve spent half an hour getting your HUD just right, you can finally take it with you. Open **Settings Transfer** in your old instance, copy your profile and pick just the HUD in the new one. Your keybinds stay put.
+**Sakura or Constellation?** Open **Right Shift** and click the Club emblem. Follow the petals or watch a light travel behind the moon. Right-click the emblem for **Appearance**, where you can turn off animation, blur or decorations separately.
 
-**Six new swings** bring the total to 12, including vanilla. Try Flick, Helix, Echo, Glide, Bloom or Vault. You can scrub through the preview and compare each one with the original swing.
+**Hands** now lets you position flat items on each side. In **Animations**, try the eight swings, drag through a preview and tune the speed. In **HUD Editor**, set the Clover tint and opacity for each widget.
 
-**Right Shift → /** searches the new menu. There’s a Russian interface, three HUD styles and **Ctrl+Z** for the last 32 edits.
+Before updating, save a copy of `config/club_settings.json`. The old hand and swing controls have changed. Keep one Club file for your Minecraft version and install Fabric API.
 
-Two optional alerts are waiting in the menu. **Wear Alert** chimes at 10% durability. **Hit Outline** marks a player in white for 10 seconds after the server reports damage from you. Both start off.
-
-If you’re coming from 0.1.6, Hit Distance now lasts 1.5 seconds. We’ve also removed Freelook and Item Scrolling.
-
-Grab the file for your Minecraft version below. You’ll need Java 21, Fabric Loader and Fabric API.
-
-Which swing are you keeping? Show us your pick and your HUD! ♣
+**Русский список изменений** · [Что нового в 0.1.8](https://github.com/ClubClient/clubclient/blob/v0.1.8/docs/UPDATE-0.1.8-RU.md)

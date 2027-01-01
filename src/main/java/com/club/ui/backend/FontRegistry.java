@@ -7,9 +7,9 @@ import com.club.ui.text.ResolvedGlyph;
 import com.club.ui.text.Weight;
 
 /**
- * Lazy atlas registry that exposes Inter and the health digits as a {@link GlyphSource}.
+ * Lazy atlas registry for the menu, icons, health digits and Clover HUD.
  *
- * <p>Atlas indices: 0 = REGULAR, 1 = MEDIUM, 2 = SEMIBOLD, 3 = icons, 4 = HP. Each atlas is loaded once on
+ * <p>Atlas indices: 0 = REGULAR, 1 = MEDIUM, 2 = SEMIBOLD, 3 = icons, 4 = HP, 5/6 = Clover 600/500. Each atlas is loaded once on
  * first access and then cached for the lifetime of this registry.</p>
  *
  * <p>GLYPH-CACHE SEAM: {@link #resolve} currently consults only the atlas matching the
@@ -19,9 +19,8 @@ import com.club.ui.text.Weight;
  */
 public final class FontRegistry implements GlyphSource {
 
-    // 0=REGULAR, 1=MEDIUM, 2=SEMIBOLD, 3=ICONS, 4=HEALTH
-    private final MsdfAtlas[] atlases = new MsdfAtlas[5];
-    private static final int ICONS = 3, HEALTH = 4;
+    private static final int ICONS = 3, HEALTH = 4, CLOVER = 5, CLOVER_MEDIUM = 6;
+    private final MsdfAtlas[] atlases = new MsdfAtlas[CLOVER_MEDIUM + 1];
     /** Set on the first icon-atlas load failure: PUA lookups then fall through to the '?' path
      *  instead of re-throwing every frame (a missing icon atlas must not break text). */
     private boolean iconsBroken;
@@ -170,6 +169,8 @@ public final class FontRegistry implements GlyphSource {
             case MEDIUM   -> 1;
             case SEMIBOLD -> 2;
             case HEALTH   -> HEALTH;
+            case CLOVER   -> CLOVER;
+            case CLOVER_MEDIUM -> CLOVER_MEDIUM;
         };
     }
 
@@ -187,6 +188,22 @@ public final class FontRegistry implements GlyphSource {
         if (atlases[id] == null) {
             atlases[id] = switch (id) {
                 case ICONS -> MsdfAtlas.loadIcons();
+                case CLOVER_MEDIUM -> {
+                    try {
+                        yield MsdfAtlas.loadCloverMedium();
+                    } catch (RuntimeException missing) {
+                        ClubMod.LOGGER.warn("[Club] Clover medium unavailable, using menu medium", missing);
+                        yield atlas(atlasId(Weight.MEDIUM));
+                    }
+                }
+                case CLOVER -> {
+                    try {
+                        yield MsdfAtlas.loadClover();
+                    } catch (RuntimeException missing) {
+                        ClubMod.LOGGER.warn("[Club] Clover font unavailable, using menu semibold", missing);
+                        yield atlas(atlasId(Weight.SEMIBOLD));
+                    }
+                }
                 case HEALTH -> {
                     try {
                         yield MsdfAtlas.loadHealth();

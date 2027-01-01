@@ -5,58 +5,24 @@ import com.club.modules.togglesprint.ToggleSprintModule;
 import com.club.ui.Color;
 import com.club.ui.Ui;
 import com.club.ui.UiContext;
+import com.club.ui.Words;
 import com.club.ui.text.TextStyle;
 import com.club.ui.text.Weight;
 import com.club.ui.theme.Tokens;
 import net.minecraft.client.MinecraftClient;
 
-/**
- * Toggle Sprint indicator — a QUIET chip in the V4 language: the capsule ground + one Medium 12 label.
- *
- * <p><b>PRESENCE and TONE answer two different questions, and that is the whole design.</b> The owner
- * settled it in two sentences, and the second one only became safe because of the first:</p>
- * <ul>
- *   <li><b>Presence</b> — the chip is on screen only while autosprint is actually DOING something:
- *       {@link ToggleSprintModule#active}, i.e. the module is on AND is not standing down. Module off,
- *       or overruled by vanilla's own "Sprint: Toggle"? No chip at all. "Если модуль выключен —
- *       спринта на экране вообще нет."</li>
- *   <li><b>Tone</b> — given that the chip is there at all, the only thing left to report is whether the
- *       player is MOVING under it. Bright while sprinting, faint while armed and idle. "Если он включён
- *       и не бежит — горит тусклым."</li>
- * </ul>
- *
- * <p><b>Why tone may track the legs now, when it could not before.</b> The owner's own objection to a
- * legs-driven light was that with the module OFF it would light up on a hand-held sprint and mean
- * nothing. That objection dies with the presence rule: when the module is off there is no chip to
- * light. What remains is a chip whose existence means "autosprint is armed" and whose brightness means
- * "and it is carrying you right now" — two facts, two channels, neither one lying.</p>
- *
- * <p><b>The bug was never the logic — it was the contrast.</b> The old code already brightened on
- * {@code isSprinting()}; the owner still read the chip as tracking the module, because the two tones it
- * used ({@code textMuted} #A6ADBB ↔ {@code textHi} #F4F6FA) are ADJACENT steps of the ramp and simply are
- * not legible against a world that is moving. The idle tone is {@code textDesc} (#767E8E) now — two steps
- * down, and the same tone the module card paints an OFF name in, so the HUD and the menu say "idle" the
- * same way. Not {@code textFaint} (#5A6273): that is the quietest step in the ramp, drawn for footnotes on
- * a dark PANEL, and over a bright world it stops being quiet and starts being invisible.</p>
- *
- * <p>The label carries no colour at all: a category tint may not touch text (CategoryAccents, v2.5 rule),
- * and this is auxiliary state — one step above the FPS whisper, below the content chips.</p>
- *
- * <p>The stand-down case is not left silent just because the chip is gone: the module card carries the
- * notice that says WHY it is idle. That is the surface with room for a sentence; a 20px capsule is not.</p>
- *
- * <p><b>Why a screen being open does not mute the chip</b>, even though {@code tick()} stops forcing
- * the key there: the player would watch it strobe every time they opened chat or the inventory, for a
- * suspension that is not a stand-down, that ends the instant the screen closes, and during which there
- * is nothing to sprint for anyway. The chip answers for the MODULE, not for this frame's key press.</p>
- */
+/** Toggle Sprint activity. */
 public final class SprintElement extends HudElement {
     private static final float TEXT_SIZE = 10.2f;
+    static final float CLOVER_TEXT = 8.5f;
     private static final float PAD_X = 6f, ICON = 12f;
     private final com.club.ui.motion.Transition run = new com.club.ui.motion.Transition(0, .16f, com.club.ui.motion.Curves.DECELERATE);
     private static final int CONTENT_H = 19;
     private static final String LABEL = "Sprint";
     private static final String READY = "Auto";
+    private boolean running;
+    private String label;
+    private float cloverInset;
 
     public SprintElement() { super("sprint"); }
     @Override public String displayName() { return "Sprint"; }
@@ -71,10 +37,14 @@ public final class SprintElement extends HudElement {
      *  "Indicator" toggle wrote to the same field from a second place). */
     @Override public boolean cfgEnabled() { return h().sprint; }
 
-    /** Default: the mod's top-left stack, one line below the FPS whisper — clear of the vanilla chat
-     *  and hotbar (a bottom-left default sat on top of the chat history). Movable in the editor. */
-    @Override public int autoX(MinecraftClient mc) { return mc != null ? 8 : -1; }
-    @Override public int autoY(MinecraftClient mc) { return 31; }
+    /** Standalone fallback. The canvas can place it beside FPS once both readings are measured. */
+    @Override public int autoX(MinecraftClient mc) { return mc != null ? CloverLayout.CORNER : -1; }
+    @Override public int autoY(MinecraftClient mc) {
+        if (!clover()) return 31;
+        // The editor also shows a sample of the disabled FPS counter.
+        boolean showFps = h().info || (mc != null && mc.currentScreen instanceof HudEditorScreen);
+        return CloverLayout.CORNER + (showFps ? Math.round(CloverLayout.HEIGHT * h().infoScale) + 3 : 0);
+    }
 
     /**
      * In-world the chip exists only while autosprint is actually DOING something — the module is on and is
@@ -91,30 +61,51 @@ public final class SprintElement extends HudElement {
     }
 
     @Override public int[] contentSize(MinecraftClient mc, boolean live) {
-        float w = 2 * PAD_X + ICON + Math.max(Ui.text().width(com.club.ui.Words.text(READY), Weight.MEDIUM, TEXT_SIZE),
-                Ui.text().width(com.club.ui.Words.text(LABEL), Weight.MEDIUM, TEXT_SIZE));
-        return new int[]{ Math.round(w), CONTENT_H };
+        running = live && mc.player.isSprinting();
+        // The small status strip reserves a fixed width in either state. Keep the module's
+        // full name in the catalogue and editor without spacing "Auto" for a six-letter word.
+        String ready = Words.text(READY), active = Words.text(clover() ? "Run" : LABEL);
+        label = running ? active : ready;
+        if (clover()) {
+            float readyWidth = HudText.measure(ready, Weight.CLOVER, CLOVER_TEXT);
+            float activeWidth = HudText.measure(active, Weight.CLOVER, CLOVER_TEXT);
+            int width = CloverLayout.sprintWidth(readyWidth, activeWidth);
+            // Centre the arrows and word as one unit, keeping their gap constant.
+            float ink = running ? activeWidth : readyWidth;
+            cloverInset = (width - CloverLayout.SPRINT_TEXT_X - CloverLayout.RIGHT - ink) * .5f;
+            return new int[]{width, CloverLayout.HEIGHT};
+        }
+        float w = 2 * PAD_X + ICON + Math.max(HudText.measure(ready, Weight.MEDIUM, TEXT_SIZE),
+                HudText.measure(active, Weight.MEDIUM, TEXT_SIZE));
+        return new int[]{Math.round(w), CONTENT_H};
     }
 
     @Override public void paint(UiContext ctx, MinecraftClient mc, float ox, float oy, float s, boolean live) {
-        boolean running = live && mc.player.isSprinting();
-        String label = com.club.ui.Words.text(running ? LABEL : READY);
-        // The chip is only on screen while autosprint is working (see hasContent), so the one thing left to
-        // report is whether the player is actually MOVING under it. Bright = running. Idle = one clear step
-        // down (textMuted, NOT the near-invisible textDesc): the state must READ, not merely differ. The
-        // editor's sample shows the bright state — a sample must show the element at full strength.
-        int col = Color.scaleAlpha(running ? Tokens.palette().textHi() : HudPaint.secondary(), alpha);
-        float lh = Ui.text().lineHeight(Weight.MEDIUM, TEXT_SIZE);
+        // Draw the same translated state that set the bounds for this frame.
+        boolean rose = clover();
+        int primary = rose ? HudPaint.READING : Tokens.palette().textHi();
+        float inkAlpha = readingAlpha(ctx);
+        int col = Color.scaleAlpha(running ? primary : HudPaint.secondary(), inkAlpha);
+        float size = rose ? CLOVER_TEXT : TEXT_SIZE;
+        float height = rose ? CloverLayout.HEIGHT : CONTENT_H;
+        Weight weight = rose ? Weight.CLOVER : Weight.MEDIUM;
         run.target(running ? 1 : 0, ctx.time());
         float phase = com.club.ui.motion.Curves.reducedMotion() ? run.target() : run.value(ctx.time());
         for (int i = 0; i < 2; i++) {
-            float x = ox + (PAD_X + i * 3.8f + 1.4f * phase) * s;
-            float y = oy + CONTENT_H * .5f * s;
-            int color = Color.scaleAlpha(0xFFFFB0CA, alpha * (i == 0 ? .55f + phase * .45f : 1f));
-            ctx.renderer().line(x, y - 3 * s, x + 2.8f * s, y, 1.25f * s, color);
-            ctx.renderer().line(x + 2.8f * s, y, x, y + 3 * s, 1.25f * s, color);
+            float x = ox + (rose ? CloverLayout.LEFT + 1f + cloverInset + i * 3.5f + .65f * phase
+                    : PAD_X + i * 3.8f + 1.4f * phase) * s;
+            float y = oy + height * .5f * s;
+            float d = (rose ? 2.5f : 3f) * s;
+            float stroke = (rose ? 1f : 1.25f) * s;
+            int tint = rose ? Color.lerp(HudPaint.MUTED, HudPaint.ACCENT, phase) : 0xFFFFB0CA;
+            int color = Color.scaleAlpha(tint, alpha * (i == 0 ? .68f + phase * .32f : 1f));
+            ctx.renderer().line(x, y - d, x + d * .94f, y, stroke, color);
+            ctx.renderer().line(x + d * .94f, y, x, y + d, stroke, color);
         }
-        ctx.text().draw(label, ox + (PAD_X + ICON) * s, oy + (CONTENT_H - lh) * 0.5f * s,
-                TextStyle.of(Weight.MEDIUM, TEXT_SIZE * s, col).effect(HudPaint.readingEffect(s, alpha)));
+        float textX = rose ? CloverLayout.SPRINT_TEXT_X + cloverInset : PAD_X + ICON;
+        float textY = rose ? HudText.cloverTop(ctx, oy + height * .5f * s, size, s)
+                : oy + (height - Ui.text().lineHeight(weight, size)) * .5f * s;
+        ctx.text().draw(label, ox + textX * s, textY,
+                TextStyle.of(weight, size * s, col).effect(HudPaint.readingEffect(s, inkAlpha)));
     }
 }

@@ -1,63 +1,64 @@
 package com.club.ui.menu;
 
-import com.club.ui.Words;
-
 import com.club.ui.Ui;
 import com.club.ui.Color;
 import com.club.ui.component.widget.TextEditState;
 import net.minecraft.client.Keyboard;
 
 import static com.club.ui.menu.ClubMenuScreen.*;
-import static com.club.ui.text.Weight.REGULAR;
+import static com.club.ui.menu.MenuType.BODY;
 import static org.lwjgl.glfw.GLFW.*;
 
 /** Search text editing, shared by the module overview and the particle list. */
 final class MenuSearch {
     private static final int LIMIT = 80;
-    private static final float SIZE = 9.7f;
-    private static final float INSET = 23;
+    private static final float SIZE = 10;
+    private static final float INSET = 21;
     private final TextEditState edit = new TextEditState();
     private float offset;
     private long lastClick;
     private int lastIndex = -1;
 
     String value() { return edit.text(); }
-    void clear() { edit.clear(); offset = 0; }
+    void clear() { edit.clear(); offset = 0; lastIndex = -1; }
     static Box clearBox(Box b) { return new Box(b.right() - 23, b.y() + 2, 20, b.h() - 4); }
 
     void paint(Box b, String hint, boolean focused, boolean hover, MenuMotion motion) {
         var r = Ui.renderer();
         float amount = motion.hover("search", hover || focused);
-        int edge = Color.lerp(0x885E4855, focused ? ACCENT : 0xFF917381, amount);
-        r.roundedRect(b.x(), b.y(), b.w(), b.h(), 6, 0x731B141B);
-        r.border(b.x(), b.y(), b.w(), b.h(), 6, .65f, edge);
+        float active = motion.position("searchFocus", focused ? 1 : 0);
+        int edge = Color.lerp(Color.lerp(LINE, 0x59DCE2F4, amount), ClubMenuScreen.menuColor(0xBDFFAECB,0xBDBFA2ED), active);
+        r.gradient(b.x(), b.y(), b.w(), b.h(), 6+(b.h()/2-6)*ClubMenuScreen.skyWeight(), Color.lerp(0x67090B15, 0x90090B15, amount),
+                Color.lerp(0x430B0E19, 0x780B0E19, amount), com.club.ui.Axis.VERTICAL);
+        r.border(b.x(), b.y(), b.w(), b.h(), 6+(b.h()/2-6)*ClubMenuScreen.skyWeight(), .5f + .22f * active, edge);
         float cx = b.x() + 11, cy = b.cy() - .8f;
-        int ink = Color.lerp(MUTED, TEXT, amount);
+        int ink = Color.lerp(Color.lerp(MUTED, TEXT, amount), ClubMenuScreen.menuAccent(), active);
         r.border(cx - 3.6f, cy - 3.6f, 7.2f, 7.2f, 3.6f, .85f, ink);
         r.line(cx + 2.4f, cy + 2.4f, cx + 5, cy + 5, .9f, ink);
         float max = b.w() - INSET - 25;
         Box action = clearBox(b);
         if (value().isEmpty() && !focused) {
-            r.roundedRect(action.cx() - 6, action.cy() - 6, 12, 12, 3, 0x18FFD5E3);
-            center("/", action.cx(), action.cy(), REGULAR, 8.8f, MUTED);
+            keycap(new Box(action.cx() - 7, action.cy() - 7, 14, 14), "/", false);
         } else if (!value().isEmpty()) {
-            center("×", action.cx(), action.cy(), REGULAR, 11, TEXT);
+            center("×", action.cx(), action.cy(), BODY, 11, TEXT);
         }
         if (value().isEmpty() && !focused) {
-            text(fit(hint, REGULAR, SIZE, max), b.x() + INSET, b.cy(), REGULAR, SIZE, ink);
+            text(fit(hint, BODY, SIZE, max), b.x() + INSET, b.cy(), BODY, SIZE, ink);
             return;
         }
         float current = advance(edit.caret());
-        offset = Math.clamp(offset, Math.max(0, current - max + 1), current);
+        // Reclaim blank space on the right after deleting or replacing a long query.
+        float limit = Math.max(0, advance(value().length()) - max + 1);
+        offset = Math.min(limit, Math.clamp(offset, Math.max(0, current - max + 1), current));
         float left = b.x() + INSET - offset;
         r.pushClip(b.x() + INSET, b.y() + 1, max + 2, b.h() - 2);
         if (focused && edit.hasSelection()) {
             float start = advance(edit.selectionStart()), end = advance(edit.selectionEnd());
-            r.roundedRect(left + start, b.cy() - 6, end - start, 12, 2, 0xFF6D4554);
+            r.roundedRect(left + start, b.cy() - 6, end - start, 12, 2, ClubMenuScreen.menuColor(0x60F385AB,0x60C0A2EF));
         }
-        ClubMenuScreen.drawLiteral(value(), left, b.cy(), REGULAR, SIZE, TEXT, com.club.ui.text.Align.LEFT);
+        ClubMenuScreen.drawLiteral(value(), left, b.cy(), BODY, SIZE, TEXT, com.club.ui.text.Align.LEFT);
         if (focused && System.currentTimeMillis() % 1000 < 575)
-            r.rect(left + current, b.cy() - 6, .85f, 12, ACCENT);
+            r.rect(left + current, b.cy() - 6, .85f, 12, ClubMenuScreen.menuAccent());
         r.popClip();
     }
 
@@ -81,10 +82,10 @@ final class MenuSearch {
         return value().length();
     }
 
-    private float advance(int i) { return Ui.text().width(value().substring(0, i), REGULAR, SIZE); }
+    private float advance(int i) { return Ui.text().width(value().substring(0, i), BODY, SIZE); }
 
     boolean typed(String characters) {
-        String s = characters.replaceAll("\\p{C}", "");
+        String s = characters.replaceAll("[\\p{Zl}\\p{Zp}\\r\\n\\t]+", " ").replaceAll("\\p{C}", "");
         int available = LIMIT - value().length() + edit.selectedText().length();
         if (s.isEmpty() || available <= 0) return false;
         if (s.length() > available) {

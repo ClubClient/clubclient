@@ -1,5 +1,36 @@
 # Changelog
 
+## v0.1.8
+
+![Sakura menu in Minecraft](https://raw.githubusercontent.com/ClubClient/clubclient/v0.1.8/docs/gallery/01-ClubClient.jpg)
+
+### Two menu themes
+
+Open **Right Shift** and click the Club emblem or press **← / →** to switch between **Sakura** and **Constellation**. Petals drift past the branch in Sakura. In Constellation a small light follows the stars behind the moon. The theme carries into module settings.
+
+- Find 24 modules in four groups. Each row has a new icon. The Zoom key stays visible. Mode names and extra time and percentage labels moved out of the list.
+- Switches respond smoothly. Click a configurable module’s name for details or its switch to toggle it. Press **/** to search. Search, scroll position and keyboard focus are preserved as you return.
+- Open **Appearance** in the footer or right-click the emblem. Control decoration, animation and blur separately. **Lightweight mode** switches all three off while remembering your choices.
+
+### Hands and animations
+
+- **Hands** draws flat items in first person. Set size, horizontal and vertical position and angle separately on each side. Copy, reset or undo an edit. Filled maps keep their map view.
+- **Animations** has eight swing paths. Pick a style and adjust tempo and travel. Scrub or replay the preview. Enabling Animations turns on Hands. Turning Hands off pauses swings and keeps the selected style.
+- **Low Shield** still works with the vanilla renderer. The previous 0.1.7 hand and swing controls have changed. Save a copy of `config/club_settings.json` before updating. Retired controls and their bindings are ignored.
+
+### HUD and game
+
+- The Clover HUD uses IBM Plex Sans, compact rows and translucent panels. Adjust color and opacity separately for FPS, sprint, armor, effects and distance. FPS and sprint can share a row until you move either one.
+- Armor, FPS and distance reserve space for changing values. The last seven seconds of each effect have an outlined timer.
+- Target health clears when a new target has no valid reading. Hit Distance measures an attack attempt for up to 1.5 seconds.
+- No Fire Overlay hides the first-person fire effect when the HUD is available. The separate Burning widget has been removed.
+
+### Install
+
+Use Java 21, Fabric Loader and Fabric API. Keep **one** Club JAR for your exact Minecraft version in `mods`. Supported versions are **1.21.1, 1.21.6, 1.21.8 and 1.21.11**. Background FPS is available on 1.21.1 only. Profile format 17 and manual HUD positions are retained.
+
+[Русский список изменений](https://github.com/ClubClient/clubclient/blob/v0.1.8/docs/UPDATE-0.1.8-RU.md)
+
 ## v0.1.7
 
 ![ClubClient 0.1.7](https://raw.githubusercontent.com/ClubClient/clubclient/v0.1.7/docs/gallery/06-Update.jpg)

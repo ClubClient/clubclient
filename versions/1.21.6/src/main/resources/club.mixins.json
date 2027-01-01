@@ -7,7 +7,6 @@
     "MixinGameRenderer",
     "MixinInGameOverlayRenderer",
     "MixinHeldItemRenderer",
-    "MixinLivingEntity",
     "MixinInGameHud",
     "ChatHudAccess",
     "BossBarHudAccess",

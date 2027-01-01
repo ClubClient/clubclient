@@ -390,8 +390,8 @@ public final class ClubHarness {
                 buildPointerChecks(cfg);
                 return;
             }
-            if ("ui".equals(System.getenv("CLUB_HARNESS")) || "hands-check".equals(System.getenv("CLUB_HARNESS"))) {
-                if ("ui".equals(System.getenv("CLUB_HARNESS"))) buildInterfaceChecks(cfg);
+            if ("ui".equals(System.getenv("CLUB_HARNESS"))) {
+                buildInterfaceChecks(cfg);
                 mc.options.pauseOnLostFocus = false;
                 step(3, () -> {
                     mc.setScreen(null);
@@ -399,13 +399,6 @@ public final class ClubHarness {
                     var active = ClubConfig.get();
                     active.screenStretch.enabled = true;
                     active.screenStretch.preset = "R4_3";
-                    active.hands.enabled = true;
-                    var right = active.hands.rightHand;
-                    right.offsetX = .48f;
-                    right.offsetY = -.35f;
-                    right.offsetZ = -.81f;
-                    right.scale = .5f;
-                    com.club.modules.hands.HandsModule.copySide(right,active.hands.leftHand);
                     aimAtOpenSpace();
                     var id = mc.player.getUuid();
                     var server = mc.getServer();
@@ -424,11 +417,7 @@ public final class ClubHarness {
                     () -> check("paired apples equipped for mirrored hand preview", !gateTimedOut));
                 step(9, () -> {});
                 step(2, () -> {
-                    check("both live hand transforms and stretched projection active",
-                            com.club.modules.hands.HandsModule.isActive(false) && com.club.modules.hands.HandsModule.isActive(true)
-                            && com.club.modules.hands.HandsModule.offsetX(false) == .48f
-                            && com.club.modules.hands.HandsModule.scale(true) == .5f
-                            && com.club.modules.screenstretch.ScreenStretchModule.isActive());
+                    check("stretched projection active", com.club.modules.screenstretch.ScreenStretchModule.isActive());
                     shot("hands-both");
                     var id = mc.player.getUuid();
                     var server = mc.getServer();
@@ -491,7 +480,6 @@ public final class ClubHarness {
                     shot("player-width-4");
                 });
                 step(3, () -> CrowdProbe.outlines(mc, false));
-                step(5, this::checkSwingOwner);
                 if ("ui".equals(System.getenv("CLUB_HARNESS"))) buildHudChecks();
                 else {
                     step(10, () -> {
@@ -512,7 +500,7 @@ public final class ClubHarness {
                 return;
             }
             if ("ui-timing".equals(System.getenv("CLUB_HARNESS"))) {
-                buildMenuTiming(cfg);
+                buildMenuTiming();
                 return;
             }
 
@@ -876,7 +864,10 @@ public final class ClubHarness {
                 int prev = mc.options.getGuiScale().getValue();
                 com.club.ui.hud.HudElement probe = com.club.hud.HudManager.probeElement();
                 if (probe == null) { check("hud: an element to measure", false); return; }
-                // Auto tracks the vanilla hotbar, which moves with GUI scale. Check both contracts.
+                // Clover pins armor to the right margin. Air and Contrast follow the hotbar.
+                var hudStyle=ClubConfig.get().hud;
+                int originalStyle=hudStyle.style;
+                boolean rightMargin=true;
                 int prevX = probe.cfgX();
                 boolean followsHotbar = true;
                 double[] physW = new double[4];
@@ -887,17 +878,28 @@ public final class ClubHarness {
                     float k = com.club.ui.ClubCanvas.scale(mc);                 // MC units per Club unit
                     double mcPx = mc.getWindow().getScaleFactor();              // physical px per MC unit
                     probe.cfgX(-1);
-                    int[] auto = probe.box(mc);
                     int width = com.club.ui.ClubCanvas.widthI(mc);
                     int beside = width / 2 + Math.round(124 / k);
-                    followsHotbar &= auto[0] == Math.max(0, Math.min(width - auto[2] - 8, beside));
+                    try {
+                        for (int style=0; style<3; style++) {
+                            hudStyle.style=style;
+                            int[] auto=probe.box(mc);
+                            boolean inside=auto[0]>=0 && auto[0]+auto[2]<=width;
+                            int right=width-auto[2]-8;
+                            if(style==0) rightMargin &= inside && auto[0]==Math.max(0,right);
+                            else followsHotbar &= inside && auto[0]==Math.max(0,Math.min(right,beside));
+                        }
+                    } finally {
+                        hudStyle.style=originalStyle;
+                    }
                     probe.cfgX(84);
                     int[] b = probe.box(mc);
                     physW[s - 1] = b[2] * k * mcPx;
                     physX[s - 1] = b[0] * k * mcPx;
                 }
                 probe.cfgX(prevX);
-                check("hud: automatic armor tracks the hotbar and stays inside the canvas", followsHotbar);
+                check("hud: Clover armor keeps its right margin inside the canvas", rightMargin);
+                check("hud: Air and Contrast armor follow the hotbar inside the canvas", followsHotbar);
                 mc.options.getGuiScale().setValue(prev);
                 mc.onResolutionChanged();
                 report.add(String.format("INFO  hud size in real pixels at GUI scale 1..4: %.0f %.0f %.0f %.0f "
@@ -1370,12 +1372,6 @@ public final class ClubHarness {
                 mc.options.getGuiScale().setValue(prevGuiScale);
                 mc.onResolutionChanged();
             });
-            step(4, () -> { searchControls("Hands"); clickControl("name/Hands"); });
-            step(4, () -> {
-                check("both Hands tabs are reachable", control("tab/0") != null && control("tab/1") != null);
-                shot("menu-hands");
-                key(GLFW_KEY_ESCAPE);
-            });
             // Hand the screen back. The scene that follows measures the HUD's own draw cost, and a HUD behind
             // an open menu is not drawn at all — leaving this screen up made "the icon draws are counted, not
             // invisible" report 0/frame and go red, which is precisely what that check exists to do. It caught
@@ -1447,23 +1443,19 @@ public final class ClubHarness {
         private void buildPointerChecks(ClubConfig cfg) {
             mc.options.pauseOnLostFocus = false;
             cfg.perf.throttleWhenUnfocused = false;
-            cfg.animations.enabled = cfg.hands.enabled = true;
-            cfg.animations.type = "SPIN";
-            cfg.animations.speed = .5f;
+            cfg.hud.armor = true;
             step(16, () -> mc.setScreen(new ClubMenuScreen()));
-            step(6, () -> pointAt("name/Animations", -33, 2));
+            step(6, () -> pointAt("name/Armor", -33, 2));
             step(1, () -> shot("first-row"));
-            step(6, () -> pointAt("toggle/Hands", 6, 2));
+            step(6, () -> pointAt("toggle/Armor", 6, 2));
             step(1, () -> {
                 check("Club pointer hides the duplicate system cursor",
                         glfwGetInputMode(mc.getWindow().getHandle(), GLFW_CURSOR) == GLFW_CURSOR_HIDDEN);
                 shot("switch");
             });
-            step(6, () -> clickControl("name/Hands"));
-            step(5, () -> pointAt("tab/1", 23, 1));
-            step(1, () -> shot("hands-tab"));
-            step(6, () -> pointAt("details/enabled", 55, 1));
-            step(1, () -> shot("hands-toggle"));
+            step(6, () -> clickControl("name/Armor"));
+            step(6, () -> pointAt("details/enabled", 0, 0));
+            step(1, () -> shot("armor-toggle"));
             step(6, () -> { pointAt(null, 0, 0); key(GLFW_KEY_ESCAPE); });
             step(1, () -> {
                 check("pointer navigation returns without a focus ring",
@@ -1472,16 +1464,8 @@ public final class ClubHarness {
             });
             step(6, () -> pointAt("search", -50, 0));
             step(1, () -> shot("search"));
-            step(19, () -> clickControl("name/Animations"));
-            step(7, () -> pointAt("animation/play", -23, 6));
-            step(7, () -> shot("play"));
-            step(2, () -> clickControl("animation/play"));
-            gate(() -> mc.currentScreen instanceof ClubMenuScreen menu && menu.visibleReplayFits(), 18, () -> {
-                check("Replay rendered during playback with space on both sides", !gateTimedOut);
-                shot("replay");
-            });
-            step(6, () -> { key(GLFW_KEY_ESCAPE); clickControl("name/Armor"); });
-            step(6, () -> pointAt("setting/Show/1", 26, 0));
+            step(6, () -> clickControl("name/Armor"));
+            step(6, () -> pointAt("setting/Value/1", 0, 0));
             step(1, () -> shot("choice"));
             step(6, () -> { key(GLFW_KEY_ESCAPE); clickControl("name/Hitboxes"); });
             step(5, () -> pointAt("palette/4", 1, 3));
@@ -1495,23 +1479,23 @@ public final class ClubHarness {
                 mc.setScreen(new ClubMenuScreen());
             });
             step(6, () -> {
-                pointAt("toggle/Hands", 6, 2);
-                clickControl("toggle/Hands");
+                pointAt("toggle/Armor", 6, 2);
+                clickControl("toggle/Armor");
             });
             step(1, () -> {
-                check("Hands switches off in the catalogue", !cfg.hands.enabled && control("toggle/Hands") != null);
-                shot("hands-off");
+                check("Armor switches off in the catalogue", !cfg.hud.armor && control("toggle/Armor") != null);
+                shot("armor-off");
             });
-            step(6, () -> clickControl("toggle/Hands"));
+            step(6, () -> clickControl("toggle/Armor"));
             step(1, () -> {
-                check("Hands switches back on in the catalogue", cfg.hands.enabled && control("toggle/Hands") != null);
-                shot("hands-on");
+                check("Armor switches back on in the catalogue", cfg.hud.armor && control("toggle/Armor") != null);
+                shot("armor-on");
             });
             step(1, () -> {
                 key(GLFW_KEY_ESCAPE);
-                boolean before = cfg.hands.enabled;
-                if (mc.currentScreen instanceof ClubMenuScreen) clickControl("toggle/Hands");
-                check("closing blocks a second toggle", cfg.hands.enabled == before);
+                boolean before = cfg.hud.armor;
+                if (mc.currentScreen instanceof ClubMenuScreen) clickControl("toggle/Armor");
+                check("closing blocks a second toggle", cfg.hud.armor == before);
             });
             step(1, () -> shot("closing"));
             gate(() -> mc.currentScreen == null, 15, () -> {
@@ -1537,8 +1521,6 @@ public final class ClubHarness {
                             case "Small Totem" -> cfg.smallTotem;
                             case "Wear Alert" -> cfg.wearAlert;
                             case "Hit Outline" -> cfg.hitOutline;
-                            case "Animations" -> com.club.modules.animations.AnimationModule.enabled();
-                            case "Hands" -> com.club.modules.hands.HandsModule.enabled();
                             case "Screen Stretch" -> com.club.modules.screenstretch.ScreenStretchModule.enabled();
                             case "Saturation" -> cfg.saturation;
                             case "Shulker Tooltip" -> cfg.shulkerTooltip;
@@ -1576,10 +1558,6 @@ public final class ClubHarness {
             h.infoX = h.infoY = 8;
             h.hitDistance = true;
             cfg.toggleSprint.enabled = false;
-            cfg.animations.enabled = true;
-            cfg.animations.type = "CLASSIC";
-            cfg.animations.speed = 1.15f;
-            cfg.animations.amplitude = .90f;
 
             var server = mc.getServer();
             if (server == null) {
@@ -1624,88 +1602,45 @@ public final class ClubHarness {
                         .filter(id -> id.available(background)).map(id -> id.key).collect(java.util.stream.Collectors.toSet());
                 check("catalogue reads the modules for this game version", mc.currentScreen instanceof ClubMenuScreen menu
                         && menu.displayedModuleCount() == expected.size() && menu.catalogKeys().equals(expected));
-                var animations = control("name/Animations");
                 var armor = control("name/Armor");
-                check("catalogue begins with Animations and Armor in reading order",
-                        animations != null && armor != null && (armor[1] > animations[1] || armor[0] > animations[0]));
+                var next = control(background ? "name/Background FPS" : "name/FPS");
+                check("catalogue begins with Armor in reading order",
+                        armor != null && next != null && (next[1] > armor[1] || next[0] > armor[0]));
             });
             step(4, () -> shot("menu"));
             step(2, () -> {
                 if (!(mc.currentScreen instanceof ClubMenuScreen menu)) return;
                 boolean info = cfg.hud.info;
-                key(GLFW_KEY_SLASH);
-                key(GLFW_KEY_DOWN);
-                key(GLFW_KEY_DOWN);
-                // 1.21.1 includes Background FPS at the start of the second row.
-                if (control("name/Background FPS") != null) key(GLFW_KEY_RIGHT);
+                searchControls("FPS");
+                key(GLFW_KEY_ENTER);
                 key(GLFW_KEY_SPACE);
-                check("arrows reach FPS by row and Space toggles without opening settings",
+                check("Space toggles the first matching module without opening settings",
                         cfg.hud.info != info && menu.selectedModuleName() == null);
                 key(GLFW_KEY_SPACE);
                 searchControls("броня");
                 check("Russian alias finds Armor", menu.displayedModuleCount() == 1 && control("name/Armor") != null);
-                searchControls("Amplitude");
-                check("parameter search finds Animations", menu.displayedModuleCount() == 1 && control("name/Animations") != null);
-                clickControl("name/Animations");
-                float previous = cfg.animations.amplitude;
-                key(GLFW_KEY_RIGHT);
-                check("parameter search focuses the matched slider", cfg.animations.amplitude > previous);
-                key(GLFW_KEY_LEFT);
-                if (menu.selectedModuleName() != null) key(GLFW_KEY_ESCAPE);
-                check("Esc restores filtered results", menu.displayedModuleCount() == 1 && control("name/Animations") != null);
+                searchControls("Smoothness");
+                check("parameter search finds Zoom", menu.displayedModuleCount() == 1 && control("name/Zoom") != null);
                 key(GLFW_KEY_ENTER);
-                check("Enter reopens the focused result", "Animations".equals(menu.selectedModuleName()));
+                key(GLFW_KEY_ENTER);
+                float previous = cfg.zoom.smoothness;
+                float factor = cfg.zoom.factor;
+                int adjust = previous > 0 ? GLFW_KEY_LEFT : GLFW_KEY_RIGHT;
+                key(adjust);
+                check("parameter search focuses only the matched slider", cfg.zoom.smoothness != previous
+                        && cfg.zoom.factor == factor);
+                key(adjust == GLFW_KEY_RIGHT ? GLFW_KEY_LEFT : GLFW_KEY_RIGHT);
+                key(GLFW_KEY_TAB);
+                key(GLFW_KEY_TAB, GLFW_MOD_SHIFT);
+                check("Shift+Tab preserves the card and its settings", "Zoom".equals(menu.selectedModuleName())
+                        && menu.showsFocusRing() && Math.abs(cfg.zoom.smoothness - previous) < .001f
+                        && cfg.zoom.factor == factor);
+                if (menu.selectedModuleName() != null) key(GLFW_KEY_ESCAPE);
+                check("Esc restores filtered results", menu.displayedModuleCount() == 1 && control("name/Zoom") != null);
+                key(GLFW_KEY_ENTER);
+                check("Enter reopens the focused result", "Zoom".equals(menu.selectedModuleName()));
                 if (menu.selectedModuleName() != null) key(GLFW_KEY_ESCAPE);
                 searchControls("");
-            });
-            step(4, () -> clickControl("name/Animations"));
-            step(5, () -> {
-                check("Animations opens the first-person tuning screen", mc.currentScreen instanceof ClubMenuScreen menu
-                        && "Animations".equals(menu.selectedModuleName())
-                        && control("animation/play") != null && control("setting/Speed") != null);
-                shot("animations");
-            });
-            step(4, () -> {
-                clickControl("animation/play");
-            });
-            step(1, () -> shot("animations-swing"));
-            step(2, () -> {
-                clickControl("animation/phase");
-                clickControl("animation/reference");
-                check("Animation comparison and scrub are available without editing the preset or speed",
-                        control("animation/current") != null && control("animation/phase") != null
-                                && "CLASSIC".equals(cfg.animations.type) && cfg.animations.speed == 1.15f);
-            });
-            step(2, () -> shot("animations-reference"));
-            step(2, () -> {
-                clickControl("animation/preset/Sweep");
-                check("picking a preset applies it to the live config", "SHORT_SLASH".equals(cfg.animations.type));
-                clickControl("animation/preview");
-                clickControl("animation/play");
-                clickControl("toggle/Animations/off");
-                clickControl("setting/Speed");
-                check("Off uses stock settings without erasing the tuning", !cfg.animations.enabled
-                        && cfg.animations.speed == 1.15f && cfg.animations.amplitude == .90f
-                        && mc.currentScreen instanceof ClubMenuScreen menu && !menu.canActivateControl("setting/Speed")
-                        && com.club.modules.animations.AnimationModule.speed() == 1
-                        && com.club.modules.animations.AnimationModule.amplitude() == 1);
-                clickControl("toggle/Animations/on");
-                clickControl("animation/preset/Vanilla");
-                check("Vanilla uses the tunable stock swing", cfg.animations.enabled
-                        && com.club.modules.animations.AnimationModule.speed() == 1.15f
-                        && com.club.modules.animations.AnimationModule.vanillaAmplitude() == .90f
-                        && !com.club.modules.animations.AnimationModule.overridesVanillaSwing());
-                mc.player.swingHand(net.minecraft.util.Hand.MAIN_HAND);
-            });
-            step(3, () -> {
-                clickControl("details/reset");
-                check("Reset sliders preserves the chosen preset and enabled state",
-                        "VANILLA".equals(cfg.animations.type) && cfg.animations.enabled
-                        && cfg.animations.speed == 1 && cfg.animations.amplitude == 1);
-                clickControl("animation/preset/Arc");
-                key(GLFW_KEY_ESCAPE);
-                check("Esc returns from Animations to the catalogue",
-                        mc.currentScreen instanceof ClubMenuScreen menu && menu.selectedModuleName() == null);
             });
             step(4, () -> {
                 if (!(mc.currentScreen instanceof ClubMenuScreen menu)) return;
@@ -1801,7 +1736,7 @@ public final class ClubHarness {
                 check("toggle is written to the profile on disk", !gateTimedOut);
                 clickControl("toggle/No Fire Overlay/" + (fireOverlayBefore ? "on" : "off"));
                 searchControls("hud layout");
-                key(GLFW_KEY_TAB);
+                key(GLFW_KEY_ENTER);
                 key(GLFW_KEY_ENTER);
                 check("HUD layout opens from the keyboard", mc.currentScreen instanceof HudEditorScreen);
             });
@@ -2040,29 +1975,26 @@ public final class ClubHarness {
             return mc.currentScreen == null && !mc.isPaused();
         }
 
-        private void buildMenuTiming(ClubConfig cfg) {
+        private void buildMenuTiming() {
             mc.options.pauseOnLostFocus = false;
-            cfg.animations.enabled = true;
-            cfg.animations.speed = 1;
-            cfg.animations.type = "CLASSIC";
             var firstDraw = new FrameStats(1);
             var catalogue = new FrameStats(320);
-            var playback = new FrameStats(320);
-            var animationFrames = new FrameStats(320);
+            var details = new FrameStats(320);
+            var intervals = new FrameStats(320);
             var menu = new ClubMenuScreen();
 
             class Samples {
                 FrameStats target = catalogue;
-                long drawStart, replayUntil, previous;
+                long drawStart, previous;
 
                 void record() {
                     long now = System.nanoTime();
                     long duration = now - drawStart;
                     if (firstDraw.n() == 0) firstDraw.add(duration);
                     else if (target == catalogue) catalogue.add(duration);
-                    else if (now < replayUntil) {
-                        playback.add(duration);
-                        if (previous != 0) animationFrames.add(drawStart - previous);
+                    else {
+                        details.add(duration);
+                        if (previous != 0) intervals.add(drawStart - previous);
                         previous = drawStart;
                     }
                 }
@@ -2074,29 +2006,26 @@ public final class ClubHarness {
                 ScreenEvents.afterRender(menu).register((screen, context, x, y, delta) -> samples.record());
             });
             step(15, () -> {
-                searchControls("Animations");
-                clickControl("name/Animations");
-                samples.target = playback;
+                searchControls("Zoom");
+                clickControl("name/Zoom");
+                check("zoom settings open for timing", "Zoom".equals(menu.selectedModuleName()));
+                samples.target = details;
             });
             for (int i = 0; i < 10; i++) {
-                step(8, () -> {
-                    if (control("animation/play") == null) return;
-                    clickControl("animation/play");
-                    samples.replayUntil = System.nanoTime() + 300_000_000L;
-                    samples.previous = 0;
-                });
+                String tab = "tab/" + (1 - i % 2);
+                step(8, () -> clickControl(tab));
             }
             step(2, () -> {
-                check("render timings sampled first draw, catalogue and actual replays", firstDraw.n() == 1
-                        && catalogue.n() >= 10 && playback.n() >= 10 && animationFrames.n() >= 5);
+                check("render timings sampled first draw, catalogue and zoom settings", firstDraw.n() == 1
+                        && catalogue.n() >= 10 && details.n() >= 10 && intervals.n() >= 5);
                 report.add(String.format(java.util.Locale.ROOT,
-                        "TIMING first draw %.2f ms; catalogue CPU median %.2f ms over %d frames; play CPU median %.2f ms over %d frames; play frame interval median %.2f ms",
-                        firstDraw.medianMs(), catalogue.medianMs(), catalogue.n(), playback.medianMs(), playback.n(), animationFrames.medianMs()));
+                        "TIMING first draw %.2f ms, catalogue CPU median %.2f ms over %d frames, zoom CPU median %.2f ms over %d frames, zoom frame interval median %.2f ms",
+                        firstDraw.medianMs(), catalogue.medianMs(), catalogue.n(), details.medianMs(), details.n(), intervals.medianMs()));
                 report.add(String.format(java.util.Locale.ROOT,
-                        "TIMING p95/p99 ms catalogue CPU %.2f/%.2f, play CPU %.2f/%.2f, play interval %.2f/%.2f",
+                        "TIMING p95/p99 ms catalogue CPU %.2f/%.2f, zoom CPU %.2f/%.2f, zoom interval %.2f/%.2f",
                         catalogue.percentileMs(.95), catalogue.percentileMs(.99),
-                        playback.percentileMs(.95), playback.percentileMs(.99),
-                        animationFrames.percentileMs(.95), animationFrames.percentileMs(.99)));
+                        details.percentileMs(.95), details.percentileMs(.99),
+                        intervals.percentileMs(.95), intervals.percentileMs(.99)));
             });
         }
 
@@ -2128,7 +2057,6 @@ public final class ClubHarness {
                     }),
                     new ModuleCheck("FPS", "inline/action"),
                     new ModuleCheck("Fullbright", "details/key", "module-fullbright", this::checkFullbrightBinding),
-                    new ModuleCheck("Hands", "setting/Scale", "module-hands", this::checkHandTuning),
                     new ModuleCheck("Hit Distance", "inline/action"),
                     new ModuleCheck("Hitboxes", "sample/outline/0", "module-hitboxes", () -> {
                         var colors = ClubConfig.get().hitboxes;
@@ -2209,52 +2137,6 @@ public final class ClubHarness {
             HoldKeys.set("Zoom", zoomKey == null ? null : InputUtil.fromTranslationKey(zoomKey));
         }
 
-        private void checkSwingOwner() {
-            if (mc.getServer() == null) throw new IllegalStateException("Singleplayer fixture only");
-            var player = mc.player;
-            var hand = net.minecraft.util.Hand.MAIN_HAND;
-            var inv = player.getInventory();
-            //? if <1.21.5 {
-            int origin = inv.selectedSlot;
-            java.util.function.IntConsumer setSlot = n -> inv.selectedSlot = n;
-            //?} else {
-            /*int origin = inv.getSelectedSlot();
-            java.util.function.IntConsumer setSlot = inv::setSelectedSlot;*/
-            //?}
-            int next = (origin + 1) % 9;
-            var a = inv.getStack(origin);
-            var b = inv.getStack(next);
-            var pearl = new net.minecraft.item.ItemStack(net.minecraft.item.Items.ENDER_PEARL, 2);
-            var sword = new net.minecraft.item.ItemStack(net.minecraft.item.Items.IRON_SWORD);
-            try {
-                inv.setStack(origin, pearl);
-                inv.setStack(next, sword);
-                player.handSwinging = false;
-                player.swingHand(hand,false);
-                pearl.decrement(1);
-                check("pearl swing survives a count change", com.club.modules.animations.SwingOrigin.active(player)
-                        && com.club.modules.animations.SwingOrigin.matches(hand, pearl));
-                setSlot.accept(next);
-                check("pearl motion cannot transfer to the next sword", !com.club.modules.animations.SwingOrigin.active(player)
-                        && !com.club.modules.animations.SwingOrigin.matches(hand, sword));
-                setSlot.accept(origin);
-                check("old motion stays cancelled on return", !com.club.modules.animations.SwingOrigin.active(player));
-                setSlot.accept(next);
-                player.handSwinging = false;
-                player.swingHand(hand,false);
-                sword.setDamage(1);
-                check("fresh swing keeps its own item after durability change", com.club.modules.animations.SwingOrigin.active(player)
-                        && com.club.modules.animations.SwingOrigin.matches(hand, sword)
-                        && !com.club.modules.animations.SwingOrigin.matches(net.minecraft.util.Hand.OFF_HAND, sword));
-                inv.setStack(next,pearl);
-                check("different item in the same slot cancels motion", !com.club.modules.animations.SwingOrigin.active(player));
-            } finally {
-                setSlot.accept(origin);
-                inv.setStack(origin, a);
-                inv.setStack(next, b);
-            }
-        }
-
         // Only used in a disposable copy of Check World.
         //? if >=1.21.11 {
         /*private void buildLocalPair() {
@@ -2286,7 +2168,10 @@ public final class ClubHarness {
                     } catch (IOException e) { com.club.ClubMod.LOGGER.error("Pair bind failed", e); }
                 });
             });
-            gate(() -> remote.get() != null, 1500, () -> check("two client entities connected", !gateTimedOut));
+            // The guest may spawn outside entity tracking range. Check the actual connection here,
+            // then require both entities on the platform after the server teleports them.
+            gate(() -> mc.getNetworkHandler()!=null && mc.getNetworkHandler().getPlayerList().size()==2,
+                    1500, () -> check("two clients in the player list", !gateTimedOut));
             step(4, () -> server.execute(() -> {
                 var world = server.getOverworld();
                 var player = server.getPlayerManager().getPlayer(owner);
@@ -2518,51 +2403,7 @@ public final class ClubHarness {
                 check("editor avoids armor saved on the right", mc.currentScreen instanceof HudEditorScreen e && e.panelClearsSelection());
                 shot("right-armor-column");
             });
-            step(6, () -> {
-                ClubConfig.get().hands.enabled=false;
-                ClubConfig.get().animations.enabled=true;
-                mc.setScreen(new ClubMenuScreen());
-            });
-            step(6, () -> clickControl("name/Animations"));
-            for (var type : com.club.modules.animations.AnimationType.values()) {
-                if (type.ordinal() < 6) continue;
-                step(3, () -> {
-                    clickControl("animation/preset/"+type.label());
-                    check("new preset available "+type.label(), type.name().equals(ClubConfig.get().animations.type));
-                    clickControl("animation/phase");
-                });
-                step(3, () -> shot("swing-"+type.label()));
-            }
-        }
-
-        private void checkHandTuning() {
-            if (mc.getWindow().getFramebufferWidth() * 3 >= 4 * mc.getWindow().getFramebufferHeight())
-                check("Hands actions and reset hint fit without scrolling", ((ClubMenuScreen) mc.currentScreen).detailFits());
-            var hands = ClubConfig.get().hands;
-            float left = hands.leftHand.scale;
-            clickControl("setting/Scale");
-            float right = hands.rightHand.scale;
-            clickControl("tab/1");
-            clickControl("setting/Scale");
-            check("hand tabs change independent scale fields", hands.leftHand.scale != left && hands.rightHand.scale == right);
-            float changed = hands.leftHand.scale;
-            clickControl("hands/reset");
-            check("reset left hand keeps right", hands.leftHand.scale == 1 && hands.rightHand.scale == right);
-            clickControl("hands/undo");
-            check("undo hand reset restores both values", hands.leftHand.scale == changed && hands.rightHand.scale == right);
-            hands.leftHand.offsetX = .4f;
-            float oldX = hands.rightHand.offsetX;
-            clickControl("hands/apply");
-            check("apply to both copies the selected left offsets", hands.rightHand.offsetX == .4f);
-            clickControl("hands/undo");
-            check("undo apply preserves the source and restores the destination", hands.rightHand.offsetX == oldX && hands.leftHand.offsetX == .4f);
-            clickControl("sample/bare");
-            clickControl("sample/bare");
-            clickControl("zero/Offset X");
-            check("clicking offset value returns to zero", hands.leftHand.offsetX == 0);
-            clickControl("details/reset");
-            clickControl("details/reset");
-            check("reset restores both hand scales", hands.leftHand.scale == 1 && hands.rightHand.scale == 1);
+            step(6, () -> mc.setScreen(null));
         }
 
         private void checkBackgroundFps() {

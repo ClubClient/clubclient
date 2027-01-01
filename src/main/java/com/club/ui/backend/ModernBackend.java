@@ -186,6 +186,15 @@ public final class ModernBackend implements UiRenderer {
                 MODE_GRADIENT, colorA, colorB, gradAxis, 0f, 0f);
     }
 
+    @Override public void verticalSlice(float x, float y, float w, float h, float radius,
+                                        float left, float right, int top, int bottom) {
+        if (broken || ctx == null || right <= left || h <= 0 || !UiShaders.ready()) return;
+        float opacity = currentOpacity();
+        drawShapeQuad(left, y, right, y + h, x + w * .5f, y + h * .5f, w * .5f, h * .5f,
+                radius, radius, radius, radius, MODE_GRADIENT, Axis.VERTICAL.ordinal(), 1e-4f, 1e-4f,
+                Color.scaleAlpha(top, opacity), Color.scaleAlpha(bottom, opacity));
+    }
+
     // -------------------------------------------------------------------------
     // UiRenderer — glow / shadow  (GPU-only via shader Mode = glow)
     // -------------------------------------------------------------------------
@@ -451,6 +460,7 @@ public final class ModernBackend implements UiRenderer {
     private static final int BATCH_BYTES = 1 << 20;
 
     private final java.util.function.Supplier<ShaderProgram> batchSupplier = () -> UiShaders.SDF_BATCH;
+    private final java.util.function.Supplier<ShaderProgram> glassSupplier = () -> UiShaders.GLASS;
     private net.minecraft.client.util.BufferAllocator batchAlloc;
     private BufferBuilder batch;
     private int batchQuads;
@@ -460,8 +470,29 @@ public final class ModernBackend implements UiRenderer {
         return (mode == MODE_FILL || mode == MODE_BORDER) && rtl == rtr && rtr == rbr && rbr == rbl;
     }
 
+    @Override public void backdrop(float x, float y, float w, float h, float radius, float blur, float alpha) {
+        float opacity = alpha * currentOpacity();
+        if (broken || ctx == null || UiShaders.GLASS == null || opacity <= 0 || w >= 2048 || h >= 2048) return;
+        flush();
+        Backends.MODERN_T.flush();
+        IconBatch.flush();
+        var scene = GlassBackdrop.capture(ctx, x, y, w, h, blur);
+        if (scene == null) return;
+        batchQuad(x, y, x + w, y + h, x + w / 2, y + h / 2, w / 2, h / 2,
+                radius, blur, Color.scaleAlpha(0xFFFFFFFF, opacity));
+        int previous = RenderSystem.getShaderTexture(0);
+        try {
+            RenderSystem.setShaderTexture(0, scene.getColorAttachment());
+            submit(true);
+        } finally {
+            RenderSystem.setShaderTexture(0, previous);
+        }
+    }
+
     /** Submits everything accumulated so far. Safe to call at any time; a no-op when empty. */
-    public void flush() {
+    public void flush() { submit(false); }
+
+    private void submit(boolean glass) {
         if (batch == null) return;
         BufferBuilder bb = batch;
         batch = null;
@@ -474,11 +505,16 @@ public final class ModernBackend implements UiRenderer {
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();
             RenderSystem.disableCull();
-            RenderSystem.setShader(batchSupplier);
+            RenderSystem.setShader(glass ? glassSupplier : batchSupplier);
             BufferRenderer.drawWithGlobalProgram(built);
             RenderSystem.enableCull();
             DRAWS++; SHAPE_DRAWS++;
         } catch (Exception e) {
+            if (glass) {
+                RenderSystem.enableCull();
+                GlassBackdrop.unavailable(e);
+                return;
+            }
             broken = true;
             // ERROR: this demotes the WHOLE UI to the LEGACY backend for the rest of the session (Ui.backend()
             // reads healthy()). LegacyNotice reports THAT the UI is degraded; only this line can say WHY, so

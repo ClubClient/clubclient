@@ -11,7 +11,21 @@ final class ProfileMerge {
     static final java.util.Map<String, String> POSITIONS = java.util.Map.of(
             "armor", "armorX", "effects", "potionX", "info", "infoX", "target", "targetX",
             "sprint", "sprintX", "hitDistance", "hitDistanceX");
-    private static final Set<String> OPTIONAL_SETTINGS = Set.of("hitOutline", "wearAlert", "lowShield", "smallTotem");
+    static String positionFor(String key) {
+        if (POSITIONS.containsKey(key)) return POSITIONS.get(key);
+        if (key == null || key.length() < 2) return null;
+        String x = POSITIONS.get(key.substring(0, key.length() - 1));
+        if (x == null) return null;
+        return switch (key.charAt(key.length() - 1)) {
+            case 'W' -> x;
+            case 'Y', 'H' -> x.substring(0, x.length() - 1) + "Y";
+            default -> null;
+        };
+    }
+    private static final Set<String> OPTIONAL_SETTINGS = Set.of("hitOutline", "wearAlert", "lowShield", "smallTotem", "itemView", "strikes");
+    private static final Set<String> OPTIONAL_HUD = Set.of("cloverTint", "cloverOpacity", "cloverTints", "cloverOpacities");
+    private static final Set<String> ALLOW_EMPTY = Set.of(
+            "moduleBinds", "hud.origins", "hud.cloverTints", "hud.cloverOpacities");
     private int applied;
     private final Set<String> adjusted = new LinkedHashSet<>();
     private final Set<String> skipped = new LinkedHashSet<>();
@@ -33,14 +47,6 @@ final class ProfileMerge {
         JsonObject dest = gson.toJsonTree(replace ? new ClubConfig() : current).getAsJsonObject();
         if (migrated.sourceVersion() < 3) {
             // Carry forward explicit pre-v3 fields, never synthetic position defaults.
-            if (raw.has("hands") && raw.get("hands").isJsonObject()) {
-                var h = raw.getAsJsonObject("hands");
-                var right = h.has("rightHand") && h.get("rightHand").isJsonObject()
-                        ? h.getAsJsonObject("rightHand") : new JsonObject();
-                for (String k : new String[]{"scale", "offsetX", "offsetY", "offsetZ"})
-                    if (h.has(k) && !right.has(k)) right.add(k, h.remove(k));
-                h.add("rightHand", right);
-            }
             if (raw.has("hud") && raw.get("hud").isJsonObject()) {
                 var h = raw.getAsJsonObject("hud");
                 var scale = h.remove("scale");
@@ -64,12 +70,15 @@ final class ProfileMerge {
             }
             var origins = dest.getAsJsonObject("hud").getAsJsonObject("origins");
             POSITIONS.forEach((widget, position) -> {
-                if (hud.has(position) && !hud.get(position).isJsonNull()) origins.remove(widget);
+                for (String suffix : new String[]{"", "W", "Y", "H"}) {
+                    String axis = positionFor(widget + suffix);
+                    if (hud.has(axis) && !hud.get(axis).isJsonNull()) origins.remove(widget + suffix);
+                }
             });
             if (hud.has("origins") && hud.get("origins").isJsonObject()) {
                 hud.getAsJsonObject("origins").keySet().removeIf(id -> {
-                    if (POSITIONS.containsKey(id) && hud.has(POSITIONS.get(id))
-                            && !hud.get(POSITIONS.get(id)).isJsonNull()) return false;
+                    String axis = positionFor(id);
+                    if (axis != null && hud.has(axis) && !hud.get(axis).isJsonNull()) return false;
                     merge.skipped.add("hud.origins." + id);
                     return true;
                 });
@@ -82,6 +91,9 @@ final class ProfileMerge {
             var local = gson.toJsonTree(current).getAsJsonObject();
             for (String name : OPTIONAL_SETTINGS)
                 if (!raw.has(name)) dest.add(name, local.get(name));
+            for (String name : OPTIONAL_HUD)
+                if (!raw.getAsJsonObject("hud").has(name))
+                    dest.getAsJsonObject("hud").add(name, local.getAsJsonObject("hud").get(name));
         }
         var cfg = gson.fromJson(dest, ClubConfig.class);
         validateBindings(migrated.settings());
@@ -137,6 +149,7 @@ final class ProfileMerge {
     private static boolean complete(JsonObject input, JsonObject expected, String prefix) {
         for (String k : expected.keySet()) {
             if (prefix.isEmpty() && OPTIONAL_SETTINGS.contains(k) && !input.has(k)) continue;
+            if (prefix.equals("hud.") && OPTIONAL_HUD.contains(k) && !input.has(k)) continue;
             if (obsolete(prefix + k)) continue;
             if (!input.has(k) || input.get(k).isJsonNull()) return false;
             if (expected.get(k).isJsonObject() && (!input.get(k).isJsonObject()
@@ -153,7 +166,7 @@ final class ProfileMerge {
             if (raw.get(key).isJsonNull() || !values.has(key)) { skipped.add(name); continue; }
             if (values.get(key).isJsonObject()) {
                 if (!raw.get(key).isJsonObject()) throw new JsonParseException("Expected section " + name);
-                if (raw.getAsJsonObject(key).size() == 0 && !Set.of("moduleBinds", "hud.origins").contains(name))
+                if (raw.getAsJsonObject(key).size() == 0 && !ALLOW_EMPTY.contains(name))
                     skipped.add(name);
                 copy(raw.getAsJsonObject(key), values.getAsJsonObject(key), dest.getAsJsonObject(key), name + ".");
             } else {

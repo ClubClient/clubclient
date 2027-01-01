@@ -1,5 +1,6 @@
 package com.club.mixin;
 
+import com.club.modules.itemview.FlatItems;
 import com.club.config.ClubConfig;
 import com.club.hud.HudManager;
 import com.club.modules.saturation.SaturationRender;
@@ -31,6 +32,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(InGameHud.class)
 public class MixinInGameHud {
+    @Inject(method = "render", at = @At("HEAD"))
+    private void club$flatItems(DrawContext context, net.minecraft.client.render.RenderTickCounter ticks, CallbackInfo ci) {
+        FlatItems.render(context);
+    }
+
     // Change only the lighting vignette, leaving the world border warning intact.
     @com.llamalad7.mixinextras.injector.ModifyExpressionValue(method = "renderVignetteOverlay",
             at = @At(value = "FIELD", target = "Lnet/minecraft/client/gui/hud/InGameHud;vignetteDarkness:F"))

@@ -2,8 +2,7 @@ package com.club.config;
 
 /**
  * Armor HUD layout (Stage 29 — replaces the int clamps that were scattered across ArmorElement and
- * HudEditorScreen with one enum + a single sanitize, mirroring {@code AnimationType}'s safe-fallback
- * pattern). {@code COLUMN} = rows of [icon value] with the gauge under each icon; {@code LINE} = value
+ * HudEditorScreen with one enum and a shared fallback). {@code COLUMN} = rows of [icon value] with the gauge under each icon; {@code LINE} = value
  * above icon, gauge below. The retired horizontal-cells view (legacy stored value 2) folds into LINE.
  */
 public enum ArmorLayout {

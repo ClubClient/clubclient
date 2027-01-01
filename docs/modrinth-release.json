@@ -1,51 +1,50 @@
 {
-  "tag": "v0.1.7",
+  "tag": "v0.1.8",
   "games": [
     "1.21.1",
     "1.21.6",
     "1.21.8",
     "1.21.11"
   ],
-  "summary": "ClubClient for Fabric brings a movable HUD, 12 first-person swing styles, zoom and profile sharing together in one searchable menu.",
+  "summary": "Customize your HUD, held items and zoom in a compact Fabric menu. Choose Sakura or Constellation and take your settings between instances.",
   "gallery": [
     [
       "01-ClubClient.jpg",
-      "ClubClient 0.1.7",
-      "A glass Club emblem above a valley at sunset. The update covers four Minecraft Java versions on Fabric."
+      "Sakura",
+      "ClubClient 0.1.8 in Minecraft. Press Right Shift to open the menu and / to find a module."
     ],
     [
       "02-Module-Search.jpg",
-      "Module search",
-      "The Club catalogue with a search field and module switches. Right Shift opens the menu and / focuses search."
+      "Constellation",
+      "Click the emblem or use the arrow keys to change themes. A small light traces the stars."
     ],
     [
       "03-Animations.jpg",
-      "12 swing styles",
-      "The Arc swing preview with speed and amplitude controls. The 12 options include the original swing."
+      "Animations",
+      "Choose one of eight swings, adjust tempo and travel, then replay or scrub the preview."
     ],
     [
       "04-HUD-Editor.jpg",
       "HUD editor",
-      "Two potions next to the letters HUD with resize handles. Ctrl+Z undoes the last edit."
+      "Move and resize your widgets. Ctrl+Z undoes your last change."
     ],
     [
-      "05-Wear-Alert.jpg",
-      "Wear Alert",
-      "A netherite helmet beside a 10% indicator. The module chimes when armor or a held item runs low on durability."
+      "05-Hands.jpg",
+      "Hands",
+      "Set size, angle and position for each side, then copy or undo changes."
     ],
     [
       "06-Update.jpg",
-      "Update 0.1.7",
-      "A character in a black Club hoodie introduces module search, HUD editing and profile transfer."
+      "Appearance",
+      "Pause decorations, motion and blur together or change them separately."
     ]
   ],
   "previous_gallery": [
-    "2dfc3174c5860513d6e7e7cc6d901f12eb438008",
-    "60c1d55c1e4c935788d75b4b3be6fa983e227127",
-    "7a243e5139d5cc3af9859ee3d495943d5fab0118",
-    "b93b6399a8a7f9ed3eb6e9bc958cc999eb8182ff",
-    "c26bcac2e6091da13d5085c6f7eb4ce24657b645",
-    "c934f0b40d627e60244e1d5903ce03bb295c2d6f",
-    "f342bd3fadc4c6a07a4b5f9c0ba6b752166e730f"
+    "c50d6bd74d2dbb34a7c41fd73e4eb660c2278bc7",
+    "051af5ab84ccf6f92d8d6429e7a8563850d0d2ab",
+    "881557f2cff0c0a359b8151941c6b93f441f2127",
+    "dc084e04f86366b672b4dc11f38034473fdade45",
+    "f08f676b1d8abf0b854bbf591d5d6fdc4dc76010",
+    "f958e842ea642157200d97cf5c56a4db2912e654"
   ]
 }

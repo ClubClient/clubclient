@@ -7,7 +7,7 @@ Club is MIT licensed (see [LICENSE](../LICENSE)). It builds on the work below, w
 Copyright 2021 The Onest Project Authors (https://github.com/googlefonts/onest)
 Dmitri Voloshin, Andrey Kudryavtsev · https://onest.md
 
-Every glyph in Club's interface is Onest. The full licence text ships with the fonts in
+The standard UI atlases use Onest. The full licence text ships with the fonts in
 [`tools/fonts/OFL.txt`](../tools/fonts/OFL.txt) and in the mod jar as `OFL_club`.
 
 Two things worth knowing, because the filenames do not say so:
@@ -20,6 +20,15 @@ Two things worth knowing, because the filenames do not say so:
 
 Onest does not reserve its font name, so no renaming is required by the licence. The misleading filename
 is ours to clean up, not a licence condition.
+
+## IBM Plex Sans — SIL Open Font License 1.1
+
+Copyright © 2017 IBM Corp. with Reserved Font Name "Plex"
+Copyright 2019 IBM Corp. All rights reserved.
+
+The Clover HUD and the menu use the Medium and SemiBold weights. The generated distance
+fields are stored as `clover-medium` and `clover`. The [licence and copyright notice](../src/main/resources/assets/club/ui/font/msdf/clover-OFL.txt)
+ship alongside both atlases in the JAR.
 
 ## Minecraft, Fabric
 

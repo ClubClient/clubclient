@@ -170,9 +170,42 @@ public final class ModernShapes implements UiRenderer {
         }
     }
 
+    @Override public void verticalSlice(float x, float y, float w, float h, float radius,
+                                        float left, float right, int top, int bottom) {
+        // A scissor rounds outwards in GUI coordinates and can double-paint several pixels at
+        // fractional GUI scales. Share the actual vertex at the join and evaluate one outer SDF.
+        if (broken || ctx == null || right <= left || h <= 0 || !ready()) return;
+        record(left, y, right - left, h);
+        float opacity = currentOpacity();
+        int a = Color.scaleAlpha(top, opacity), b = Color.scaleAlpha(bottom, opacity);
+        ShapePipe.shape(ctx, left, y, right, y + h, x + w * .5f, y + h * .5f, w * .5f, h * .5f,
+                radius, 0f, a, b, b, a, clipTop());
+    }
+
     // -------------------------------------------------------------------------
     // Glow / shadow — the quad grows, the SDF box does not
     // -------------------------------------------------------------------------
+
+    @Override public void backdrop(float x, float y, float w, float h, float radius, float blur, float alpha) {
+        float opacity = alpha * currentOpacity();
+        if (broken || ctx == null || opacity <= 0 || !ShapePipe.ready(true)) return;
+        var scene = GlassBackdrop.capture(ctx, x, y, w, h, blur);
+        if (scene == null) return;
+        try {
+            //? if <1.21.11 {
+            var texture = net.minecraft.client.texture.TextureSetup.of(scene.getColorAttachmentView());
+            //?} else {
+            /*var texture = net.minecraft.client.texture.TextureSetup.of(scene.getColorAttachmentView(),
+                    com.mojang.blaze3d.systems.RenderSystem.getSamplerCache().get(
+                            com.mojang.blaze3d.textures.FilterMode.LINEAR));*/
+            //?}
+            int c = Color.scaleAlpha(0xFFFFFFFF, opacity);
+            ShapePipe.shape(ctx, x, y, x + w, y + h, x + w / 2, y + h / 2, w / 2, h / 2,
+                    radius, blur, c, c, c, c, clipTop(), texture);
+        } catch (Exception e) {
+            GlassBackdrop.unavailable(e);
+        }
+    }
 
     @Override public void softGradient(float x, float y, float w, float h, float radius, float feather, int a, int b) {
         int mid = Color.lerp(a, b, .5f);

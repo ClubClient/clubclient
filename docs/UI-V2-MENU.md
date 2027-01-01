@@ -169,13 +169,13 @@ com.club.ui
 
 | Категория | Модули → настройки (всё bound на `ClubConfig`) |
 |---|---|
-| **Combat** | Animations (enabled + Type/Speed/Amplitude) |
-| **Visuals** | Screen Stretch (enabled + Preset/Black Bars), No Hurt Cam, No Fire Overlay, No Bobbing |
-| **Player** | Hands (enabled + вкладки Right/Left: Scale·X·Y·Z) |
-| **Misc** | HUD Editor (action), Hide Vanilla Effects |
+| **Combat** | Hit Distance, Hitboxes |
+| **Visuals** | Zoom, Screen Stretch, Fullbright, Low Shield, Small Totem, Hit Outline, No Hurt Cam, No Fire Overlay, No Bobbing |
+| **Player** | Hands (раздельные Scale, X, Y, Z для левой и правой стороны), Toggle Sprint |
+| **Misc** | HUD Editor, Background FPS (1.21.1), Wear Alert, Shulker Tooltip, Saturation, Settings Transfer |
 
-Каждый `Setting` читает через getter и пишет через setter, который вызывает **`ClubConfig.save()`**. Меню =
-тонкий вид над конфигом, без дублирования состояния. Dropdown-опции — из `AnimationType`/`StretchPreset` (`.label()`).
+`MenuCatalog` добавляет элементы HUD и фильтр частиц, группирует карточки по категориям и сортирует их для поиска.
+`Setting` читает значения из текущей конфигурации, а изменения сохраняются через `ClubConfig.save()`.
 
 ## 6. Статус и что осталось
 

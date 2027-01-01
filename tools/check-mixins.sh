@@ -125,10 +125,8 @@ for F0 in "$SRC"/*.java; do
         echo "  CLASS GONE   $B  ->  $OWNER"; echo x >> "$FAILFILE"; continue
     fi
     # ---- method = "name(desc)ret" : when a DESCRIPTOR is given, it is part of the selector -------
-    # Reading only the name walked straight past club$captureSwing: 1.21.9 swapped that overload's
-    # VertexConsumerProvider.Immediate for an OrderedRenderCommandQueue. renderItem still exists — a
-    # DIFFERENT overload — so the name resolved and the selector matched nothing. Sixth piece of the
-    # signature this script was not reading, sixth launch spent finding out.
+    # Different overloads can share a name while accepting different render targets.
+    # Check the exact descriptor to detect changes across game releases.
     for MD in $(grep -oP 'method\s*=\s*"\K[a-zA-Z0-9_$]+\([^"]*\)[^"]*(?=")' "$F" | sort -u); do
         MN="${MD%%(*}"
         # Compare against javap's own descriptors for that name; if none match, the selector is dead.
