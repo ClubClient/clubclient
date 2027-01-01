@@ -57,9 +57,9 @@ public final class ClubMenuScreen extends Screen {
     private static final String THEME_KEYS = "← →";
     private static final Module APPEARANCE = new Module("Appearance","Menu effects",IconGlyph.CC_ADJUST,
             null,null,null,List.of());
-    private Box brandBox, transferBox, mainSearch, legacyCap, themeHint, searchHint, appearanceBox;
+    private Box brandBox, transferBox, mainSearch, themeHint, searchHint, appearanceBox;
     private final Box[] groupTitles = new Box[4];
-    private Module particleModule, capModule;
+    private Module particleModule, capModule, fpsModule;
     private long signalAt, leaveAt;
     private final com.club.ui.component.UiContextImpl headerUi = new com.club.ui.component.UiContextImpl();
     private final ClubPointer cursor = new ClubPointer();
@@ -134,6 +134,7 @@ public final class ClubMenuScreen extends Screen {
             catalog = new MenuCatalog(this::openParticles, this::openHud);
             for (Module m : catalog.matching(Filter.ALL,"")) {
                 if(m.name().equals("Background FPS"))capModule=m;
+                if(m.name().equals("FPS"))fpsModule=m;
                 if(m.name().equals(MenuCatalog.PARTICLES))particleModule=m;
             }
             if (selected != null && selected != APPEARANCE) {
@@ -302,11 +303,8 @@ public final class ClubMenuScreen extends Screen {
         float transferW=inner<405?25:106;
         transferBox=new Box(right-transferW,frame.y+8.5f,transferW,21);
         searchBox=new Box(transferBox.x-7-searchW,transferBox.y,searchW,21);
-        if(capModule!=null&&inner>405){
-            legacyCap=new Box(searchBox.x-34,searchBox.y,29,21);
-        }else legacyCap=null;
         mainSearch=searchBox;
-        brandBox=new Box(left-2,frame.y+4,Math.min(96, (legacyCap==null?mainSearch.x:legacyCap.x)-left),30);
+        brandBox=new Box(left-2,frame.y+4,Math.min(96, mainSearch.x-left),30);
         bodyTop=frame.y+43;
         overview.begin(new Box(left,bodyTop,inner,footerY-bodyTop-4),true);
         buildOverview();
@@ -368,7 +366,7 @@ public final class ClubMenuScreen extends Screen {
                     area.bottom()-contextBox.h,contextBox.w,contextBox.h);
         }
         inspector.begin(new Box(contextBox.x+6,contextBox.y+29,contextBox.w-14,contextBox.h-34));
-        details.buildCompact(inspector,this::fadeBack);
+        details.buildCompact(inspector,this::fadeBack,capModule);
         inspector.finish();
     }
 
@@ -382,6 +380,9 @@ public final class ClubMenuScreen extends Screen {
         var area=overview.bounds();
         boolean searching=!search.value().isBlank();
         var all=catalog.matching(Filter.ALL,search.value());
+        if (searching && capModule != null && fpsModule != null) {
+            all=all.stream().map(m -> m==capModule ? fpsModule : m).distinct().toList();
+        }
         resultCount=all.size();
         var modules=new java.util.ArrayList<Module>();
         columns=area.w>=412?2:1;
@@ -457,7 +458,9 @@ public final class ClubMenuScreen extends Screen {
     }
 
     private void activateModule(Module module) {
-        if(MenuCards.simple(module.name())){
+        if(module==fpsModule && capModule!=null){
+            showDetails(module);
+        } else if(MenuCards.simple(module.name())){
             if(module.hasToggle()&&ClubConfig.readOnlyReason()==null) module.setEnabled(!module.enabled());
         } else if(MenuCatalog.direct(module)&&module.settings().getFirst() instanceof ActionSetting action){
             action.action().run();
@@ -517,7 +520,7 @@ public final class ClubMenuScreen extends Screen {
         float reveal=leaveAt!=0?Math.clamp((leaveAt-System.nanoTime())/105_000_000f,0f,1f):closing||fromWorld?1:1-enterOffset;
         float artStart=left+95;
         boolean decorated=ClubConfig.get().showMenuDecorations();
-        if(decorated)cards.headerArt(context,artStart,cy,(legacyCap==null?mainSearch.x:legacyCap.x)-artStart,
+        if(decorated)cards.headerArt(context,artStart,cy,mainSearch.x-artStart,
                 windowFocused && ClubConfig.get().animateMenu());
         boolean brandHot=catalogue() && (brandBox.contains(mouseX,mouseY)||"theme".equals(focus));
         float brandHover=motion.hover("theme",brandHot);
@@ -535,11 +538,6 @@ public final class ClubMenuScreen extends Screen {
         r.border(transferBox.x,transferBox.y,transferBox.w,transferBox.h,5.4f+5.1f*skyWeight(),.55f,"transfer".equals(focus)?ClubMenuScreen.menuAccent():LINE);
         cards.glyph(IconGlyph.CC_TRANSFER,transferBox.x+7,cy-5,10,transferHot?ClubMenuScreen.menuAccent():TEXT);
         if(transferBox.w>35)text(fit("Settings Transfer",BODY,8.35f,transferBox.w-24),transferBox.x+21,cy,BODY,8.35f,TEXT);
-        if(legacyCap!=null){
-            boolean hot=legacyCap.contains(mouseX,mouseY)||"cap".equals(focus);
-            r.roundedRect(legacyCap.x,legacyCap.y,legacyCap.w,legacyCap.h,4,hot?ClubMenuScreen.menuHover():FIELD);
-            center("FPS",legacyCap.cx(),cy,BODY,8,hot?ClubMenuScreen.menuAccent():TEXT);
-        }
         Box global=mainSearch;
         search.paint(global,"Search modules",catalogue()&&"search".equals(focused),global.contains(mouseX,mouseY),motion);
         boolean hidden=contextBox!=null&&contextBox.contains(mouseX,mouseY);
@@ -811,7 +809,6 @@ public final class ClubMenuScreen extends Screen {
                 changeTheme();return true;
             }
             if (catalogue() && transferBox.contains(x,y)) {details.cancelBinding();openTransfer();return true;}
-            if (catalogue() && legacyCap!=null && legacyCap.contains(x,y)) {showDetails(capModule);return true;}
             if (particles && details.particleBar(contextBox,(float)x,(float)y,null,true)){
                 dirty=true;focused=null;return true;
             }
@@ -1035,7 +1032,6 @@ public final class ClubMenuScreen extends Screen {
         if(activate&&"theme".equals(focused)){changeTheme();return true;}
         if(activate&&"appearance".equals(focused)){showDetails(APPEARANCE);return true;}
         if(activate&&"transfer".equals(focused)){openTransfer();return true;}
-        if(activate&&"cap".equals(focused)&&capModule!=null){showDetails(capModule);return true;}
         if(activate&&particles&&details.barAction(focused)){dirty=true;return true;}
         var entry = focusedEntry();
         if (catalogue() && focused.startsWith("name/")) {
@@ -1115,7 +1111,6 @@ public final class ClubMenuScreen extends Screen {
         if(particles){
             stops.addAll(details.barTargets());stops.addAll(inspector.targets());stops.add("back");
         }else{
-            if(legacyCap!=null)stops.add("cap");
             stops.add("theme");stops.add("appearance");stops.add("transfer");stops.addAll(overview.targets());stops.add("exit");
         }
         return stops;
@@ -1269,7 +1264,6 @@ public final class ClubMenuScreen extends Screen {
         if ("theme".equals(id))return brandBox.toMc(scale);
         if ("appearance".equals(id))return appearanceBox.toMc(scale);
         if ("transfer".equals(id)||"name/Settings Transfer".equals(id))return transferBox.toMc(scale);
-        if ("cap".equals(id))return legacyCap==null?null:legacyCap.toMc(scale);
         if (particles) {
             var bar=details.barBox(contextBox,id);
             if(bar!=null)return bar.toMc(scale);

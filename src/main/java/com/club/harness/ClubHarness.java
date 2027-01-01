@@ -1347,7 +1347,7 @@ public final class ClubHarness {
                 boolean hasBackgroundSetting = com.club.modules.perf.PerfMenu.backgroundFps() != null;
                 searchControls("Background FPS");
                 check("overview shows Background FPS where Club owns the setting",
-                        (control("name/Background FPS") != null) == hasBackgroundSetting);
+                        (control("name/FPS") != null) == hasBackgroundSetting);
                 check("particle and block entity culls default on", cfg.perf.cullParticles && cfg.perf.cullBlockEntities);
                 searchControls("");
                 shot("menu");
@@ -2127,7 +2127,7 @@ public final class ClubHarness {
             for (var module : screens) {
                 step(3, () -> {
                     mc.setScreen(new ClubMenuScreen());
-                    if ("Background FPS".equals(module.name())) clickControl("cap");
+                    if ("Background FPS".equals(module.name())) clickControl("name/FPS");
                     else {
                         searchControls(module.name());
                         check(module.name()+" found in search", control("name/"+module.name())!=null);
@@ -2137,8 +2137,10 @@ public final class ClubHarness {
                         check(module.name()+" should stay in Club",false);
                         return;
                     }
-                    if(java.util.Set.of("Armor","Hitboxes","Screen Stretch","Status Effects","Zoom","Background FPS").contains(module.name())){
-                        check(module.name()+" opens usable controls",module.name().equals(menu.selectedModuleName())
+                    if ("FPS".equals(module.name()) && com.club.modules.perf.PerfMenu.backgroundFps()!=null) {
+                        check("FPS opens counter and background controls",control("fps/position")!=null&&control("fps/limit")!=null);
+                    } else if(java.util.Set.of("Armor","Hitboxes","Screen Stretch","Status Effects","Zoom","Background FPS").contains(module.name())){
+                        check(module.name()+" opens usable controls",("Background FPS".equals(module.name())?"FPS":module.name()).equals(menu.selectedModuleName())
                                 && control(module.control())!=null);
                     } else {
                         check(module.name()+" has an accessible inline switch",menu.selectedModuleName()==null
@@ -2446,7 +2448,7 @@ public final class ClubHarness {
         private void checkBackgroundFps() {
             var config = ClubConfig.get().perf;
             clickControl("setting/Cap");
-            clickControl("sample/background");
+            type('3');type('5');key(org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER);
             int cap = config.backgroundFps;
             com.club.modules.perf.BackgroundThrottle.reset();
             check("Background FPS applies a lower cap after 500 ms and releases it on return",

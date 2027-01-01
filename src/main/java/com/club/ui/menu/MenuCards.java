@@ -93,8 +93,13 @@ final class MenuCards {
         } finally { Mtx.pop(ctx); }
     }
 
-    private long routeStart;
-    private final long artStart=System.nanoTime();
+    // This clock belongs to the client. A popup, screen replacement or focus
+    // change must not send the star or the petals back to the start.
+    private static final long HEADER_ORIGIN = System.nanoTime();
+
+    static double headerSeconds(long now) {
+        return (now - HEADER_ORIGIN) * 1e-9;
+    }
 
     void headerArt(DrawContext context,float x,float y,float space,boolean animate) {
         if(space<60)return;
@@ -106,17 +111,12 @@ final class MenuCards {
             Mtx.scale(context,width/370f);
             if(sky<1)UiTexture.draw(context,HEADER,0,-19,370,38,0,0,1560,160,1560,160,1-sky);
             if(sky>0)UiTexture.draw(context,SKY,0,-19,370,38,0,0,1560,160,1560,160,sky);
-            if(!animate || sky<=0)routeStart=0;
+            double seconds=animate ? headerSeconds(System.nanoTime()) : 0;
             if(sky>0){
-                if(animate){
-                    long now=System.nanoTime();
-                    if(routeStart==0)routeStart=now;
-                    trace(context,(float)(((now-routeStart)*1e-9)%7.2),sky);
-                }
+                if(animate)trace(context,(float)(seconds%7.2),sky);
                 UiTexture.draw(context,MOON,0,-19,370,38,0,0,1560,160,1560,160,sky);
             }
             if(!animate)return;
-            double seconds=(System.nanoTime()-artStart)*1e-9;
             if(sky<1){
                 petal(context,seconds/6.4+.12,139,-7,.88f*(1-sky));
                 petal(context,seconds/8.1+.63,177,-12,.74f*(1-sky));
