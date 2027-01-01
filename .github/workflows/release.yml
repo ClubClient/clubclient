@@ -140,7 +140,8 @@ jobs:
             --arg repo "$GITHUB_REPOSITORY" '{
               username: "ClubClient",
               avatar_url: "\($raw)/docs/icon.png",
-              allowed_mentions: { parse: [] },
+              content: "@everyone",
+              allowed_mentions: { parse: ["everyone"] },
               embeds: [{
                 author: { name: "Club · Fabric utility client", icon_url: "\($raw)/docs/icon.png", url: "https://modrinth.com/mod/clubclient" },
                 title: "ClubClient \($tag) is out! 🎉",
