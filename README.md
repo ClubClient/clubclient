@@ -25,7 +25,7 @@ Install Java 21, [Fabric Loader](https://fabricmc.net/use/) and [Fabric API](htt
 
 ### Finding a setting
 
-Open **Right Shift** and type in the search field, or press **/**. Search spans all categories and accepts the original English names. The Russian UI also searches localized labels. Use **Enter** to move from search to the first result. On a module name, **Space** toggles the feature if it has a switch, and otherwise opens it. **Enter** opens details. **Tab** and **Shift+Tab** move between controls. **Esc** first leaves the active search or editor.
+Open **Right Shift** and type in the search field, or press **/**. Search spans all categories and accepts the original English names. The Russian UI also searches localized labels. Press **↓** to focus the first search result or **Enter** to activate it. On a module name, **Space** toggles the feature if it has a switch, and otherwise opens it. **Enter** opens a configurable module or toggles a simple one. **Tab** and **Shift+Tab** move between controls. **Esc** clears active search or leaves the editor before you close the menu.
 
 **C** is the default hold key for Zoom. Set Zoom and the menu key in Minecraft Controls → Club. Fullbright and Toggle Sprint have optional toggle keys in their settings. The Zoom row shows the current key. An action can share a key with Minecraft, so check the warning in the module.
 

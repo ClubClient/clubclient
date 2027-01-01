@@ -1512,6 +1512,8 @@ public final class ClubHarness {
                     for (boolean value : new boolean[]{true, false}) {
                         module.setEnabled(value);
                         boolean live = switch (module.name()) {
+                            case "Hands" -> cfg.itemView.enabled;
+                            case "Animations" -> cfg.itemView.enabled && cfg.strikes.enabled;
                             case "Fullbright" -> FullbrightModule.on();
                             case "No Hurt Cam" -> cfg.noHurtCam;
                             case "No Fire Overlay" -> cfg.noFireOverlay;
@@ -1602,17 +1604,20 @@ public final class ClubHarness {
                         .filter(id -> id.available(background)).map(id -> id.key).collect(java.util.stream.Collectors.toSet());
                 check("catalogue reads the modules for this game version", mc.currentScreen instanceof ClubMenuScreen menu
                         && menu.displayedModuleCount() == expected.size() && menu.catalogKeys().equals(expected));
-                var armor = control("name/Armor");
-                var next = control(background ? "name/Background FPS" : "name/FPS");
-                check("catalogue begins with Armor in reading order",
-                        armor != null && next != null && (next[1] > armor[1] || next[0] > armor[0]));
+                var first = control("name/Animations");
+                var next = control("name/Hands");
+                var fps = control("name/FPS");
+                check("catalogue starts with Animations, Hands and the FPS column",
+                        first != null && next != null && fps != null && next[1] > first[1] && fps[0] > first[0]);
             });
             step(4, () -> shot("menu"));
             step(2, () -> {
                 if (!(mc.currentScreen instanceof ClubMenuScreen menu)) return;
+                // This block executes in a single tick. Animated closing has its own timed tests.
+                cfg.menuAnimations=false;
                 boolean info = cfg.hud.info;
                 searchControls("FPS");
-                key(GLFW_KEY_ENTER);
+                key(GLFW_KEY_DOWN);
                 key(GLFW_KEY_SPACE);
                 check("Space toggles the first matching module without opening settings",
                         cfg.hud.info != info && menu.selectedModuleName() == null);
@@ -1621,7 +1626,6 @@ public final class ClubHarness {
                 check("Russian alias finds Armor", menu.displayedModuleCount() == 1 && control("name/Armor") != null);
                 searchControls("Smoothness");
                 check("parameter search finds Zoom", menu.displayedModuleCount() == 1 && control("name/Zoom") != null);
-                key(GLFW_KEY_ENTER);
                 key(GLFW_KEY_ENTER);
                 float previous = cfg.zoom.smoothness;
                 float factor = cfg.zoom.factor;
@@ -1646,8 +1650,8 @@ public final class ClubHarness {
                 if (!(mc.currentScreen instanceof ClubMenuScreen menu)) return;
                 var thumb = control("scrollbar");
                 if (thumb != null) drag(menu, thumb, new double[]{thumb[0], mc.getWindow().getScaledHeight()});
-                check("dragging the catalogue thumb reaches the last card", menu.catalogScroll() > 0
-                        && control("name/Zoom") != null);
+                check("last module is reachable, including when the catalogue needs scrolling",
+                        (thumb==null || menu.catalogScroll()>0) && control("name/Wear Alert")!=null);
                 float offset = menu.catalogScroll();
                 check("Zoom supplies a hold key and no master switch",
                         control("toggle/Zoom/on") == null && control("toggle/Zoom/off") == null);
@@ -1658,16 +1662,13 @@ public final class ClubHarness {
                 searchControls("   ZOOM  ");
                 check("typing trims whitespace, ignores case and resets scrolling",
                         menu.displayedModuleCount() == 1 && control("name/Zoom") != null && menu.catalogScroll() == 0);
-                clickControl("filter/HUD");
-                check("search finds Zoom outside the current category", menu.displayedModuleCount() == 1 && control("name/Zoom") != null);
-                clickControl("filter/VISUALS");
+                check("search excludes unrelated modules",control("name/Armor")==null);
                 clickControl("name/Zoom");
                 check("filtered card opens the same settings", "Zoom".equals(menu.selectedModuleName()));
                 key(GLFW_KEY_ESCAPE);
                 check("back preserves the query and category", menu.displayedModuleCount() == 1);
                 searchControls("Armor");
                 check("global search also finds Armor", menu.displayedModuleCount() == 1 && control("name/Armor") != null);
-                clickControl("filter/ALL");
                 searchControls("Zoom");
             });
             step(8, () -> {
@@ -1681,12 +1682,18 @@ public final class ClubHarness {
             step(3, () -> shot("menu-zoom"));
             step(3, () -> {
                 float strength = cfg.zoom.factor;
-                var slider = control("setting/Strength");
+                clickControl("setting/Strength");
+                type(strength==6?'5':'6');
+                key(GLFW_KEY_ENTER);
+                check("Zoom number field changes the live value", cfg.zoom.factor == (strength==6?5:6));
+                var slider = control("setting/Smoothness");
+                float initial = cfg.zoom.smoothness;
                 if (slider != null) {
-                    click(mc.currentScreen, slider[0] + 25, slider[1], 0);
-                    if (cfg.zoom.factor == strength) click(mc.currentScreen, slider[0] - 25, slider[1], 0);
+                    double dx = initial>.5f ? -22 : 22;
+                    drag(mc.currentScreen,slider,new double[]{slider[0]+dx,slider[1]});
                 }
-                check("Zoom slider changes the live value", cfg.zoom.factor != strength);
+                check("Zoom smoothness drag changes the live value",cfg.zoom.smoothness!=initial);
+                cfg.zoom.smoothness=initial;
                 cfg.zoom.factor = strength;
                 clickControl("details/key");
                 var oldKey = com.club.modules.binds.HoldKeys.boundKey("Zoom");
@@ -1702,9 +1709,10 @@ public final class ClubHarness {
                 check("module search crosses categories", mc.currentScreen instanceof ClubMenuScreen menu
                         && menu.controlPoint("name/Toggle Sprint") != null && menu.controlPoint("name/Zoom") == null);
                 key(GLFW_KEY_ESCAPE);
-                check("first Esc leaves the query visible and releases search focus",
+                check("first Esc clears the search and returns to the full catalogue",
                         mc.currentScreen instanceof ClubMenuScreen menu && menu.controlPoint("name/Toggle Sprint") != null
-                                && menu.controlPoint("name/Zoom") == null);
+                                && menu.controlPoint("name/Zoom") != null);
+                cfg.menuAnimations=true;
                 key(GLFW_KEY_ESCAPE);
                 check("closing immediately releases game input", mc.currentScreen == null);
             });
@@ -1947,13 +1955,15 @@ public final class ClubHarness {
                         .filter(e -> e.group() == com.club.modules.particles.ParticleGroup.COMBAT)
                         .forEach(e -> com.club.modules.particles.ParticleVisibility.setVisible(e.id(), true));
                 searchControls("combat");
-                clickControl("particles/results");
+                clickControl("particles/hide");
                 check("bulk particle action affects only filtered matches",
                         com.club.modules.particles.ParticleVisibility.isHidden(crit)
                                 && com.club.modules.particles.ParticleVisibility.isHidden(smoke) == smokeWasHidden);
                 searchControls("no-particle-with-this-name");
-                check("empty particle results offer a clear action", control("particles/clear") != null);
-                clickControl("particles/clear");
+                check("empty particle results leave search accessible",control("search")!=null && control("particle/minecraft:crit")==null);
+                key(GLFW_KEY_ESCAPE);
+                check("clearing the query restores the list",control("particles/group")!=null);
+                clickControl("particles/group");
                 clickControl("particles/group/COMBAT");
                 check("particle group filters the list", control("particle/minecraft:crit") != null
                         && control("particle/minecraft:smoke") == null);
@@ -2044,13 +2054,16 @@ public final class ClubHarness {
                 ModuleCheck(String name, String control, String screenshot) { this(name, control, screenshot, null); }
             }
             var screens = new ArrayList<>(List.of(
-                    new ModuleCheck("Armor", "setting/Value/1", "module-armor", () -> {
+                    new ModuleCheck("Armor", "setting/Value", "module-armor", () -> {
+                        clickControl("setting/Value");
                         clickControl("setting/Value/1");
                         check("removed armor controls are absent", control("setting/Show/1") == null
                                 && control("setting/Warn at") == null);
                         var hud = ClubConfig.get().hud;
+                        clickControl("setting/Layout");
                         clickControl("setting/Layout/0");
                         check("Armor can switch to a column", hud.armorLayout == 0);
+                        clickControl("setting/Layout");
                         clickControl("setting/Layout/1");
                         check("Armor can switch to a row", hud.armorLayout == 1);
                         check("Armor format writes the existing HUD fields", !hud.armorPercent);
@@ -2058,21 +2071,25 @@ public final class ClubHarness {
                     new ModuleCheck("FPS", "inline/action"),
                     new ModuleCheck("Fullbright", "details/key", "module-fullbright", this::checkFullbrightBinding),
                     new ModuleCheck("Hit Distance", "inline/action"),
-                    new ModuleCheck("Hitboxes", "sample/outline/0", "module-hitboxes", () -> {
+                    new ModuleCheck("Hitboxes", "setting/On player", "module-hitboxes", () -> {
                         var colors = ClubConfig.get().hitboxes;
                         int before = colors.colorA;
                         clickControl("setting/Default");
-                        clickControl("palette/7");
+                        clickControl("setting/Default/7");
                         check("shared palette keeps the other color", colors.colorB == 7 && colors.colorA == before);
-                        clickControl("palette/0");
+                        clickControl("setting/Default");
+                        clickControl("setting/Default/0");
                         clickControl("setting/On player");
-                        clickControl("sample/outline/0");
-                        check("selecting Full outlines writes the clean-lines setting", !ClubConfig.get().hitboxes.cleanLines);
-                        clickControl("sample/outline/1");
-                        clickControl("sample/target");
-                        check("Clean outlines writes the same setting", ClubConfig.get().hitboxes.cleanLines);
+                        clickControl("setting/On player/3");
+                        check("player swatch changes independently",colors.colorA==3 && colors.colorB==0);
+                        boolean clean=colors.cleanLines;
+                        clickControl("setting/Clean lines");
+                        check("outline switch changes the live setting",colors.cleanLines!=clean);
+                        clickControl("setting/Clean lines");
+                        check("second press restores outline mode",colors.cleanLines==clean);
                         clickControl("setting/Player line width");
-                        check("player width slider changes the active profile", colors.lineWidth > 1f);
+                        type('2');type('.');type('5');key(GLFW_KEY_ENTER);
+                        check("player width changes the active profile", Math.abs(colors.lineWidth-2.5f)<.001f);
                     }),
                     new ModuleCheck("Hit Outline", "details/enabled", "module-hit-outline"),
                     new ModuleCheck("Wear Alert", "setting/Test sound", "wear-alert"),
@@ -2092,10 +2109,13 @@ public final class ClubHarness {
                     new ModuleCheck("Shulker Tooltip", "sample/shulker", "module-shulker"),
                     new ModuleCheck("Small Totem", "sample/totem", "module-totem"),
                     new ModuleCheck("Sprint Indicator", "inline/action"),
-                    new ModuleCheck("Status Effects", "setting/Layout/1", "module-effects", () -> {
+                    new ModuleCheck("Status Effects", "setting/Layout", "module-effects", () -> {
+                        clickControl("setting/Layout");
                         clickControl("setting/Layout/1");
                         check("Row changes the shared effect layout", ClubConfig.get().hud.potionHorizontal);
-                        clickControl("sample/effects");
+                        clickControl("setting/Layout");
+                        clickControl("setting/Layout/0");
+                        check("Column restores vertical effects",!ClubConfig.get().hud.potionHorizontal);
                     }),
                     new ModuleCheck("Target Info", "sample/target", "module-target"),
                     new ModuleCheck("Toggle Sprint", "details/key", "module-toggle-sprint"),
@@ -2106,17 +2126,33 @@ public final class ClubHarness {
             step(4, () -> mc.setScreen(new ClubMenuScreen()));
             for (var module : screens) {
                 step(3, () -> {
-                    searchControls(module.name());
-                    clickControl("name/" + module.name());
-                    check(module.name() + " opens its own usable controls", mc.currentScreen instanceof ClubMenuScreen menu
-                            && module.name().equals(menu.selectedModuleName()) && control(module.control()) != null);
-                    if (module.exercise() != null) module.exercise().run();
-                    else if (module.control().startsWith("sample/") || module.name().startsWith("No ")) clickControl(module.control());
+                    mc.setScreen(new ClubMenuScreen());
+                    if ("Background FPS".equals(module.name())) clickControl("cap");
+                    else {
+                        searchControls(module.name());
+                        check(module.name()+" found in search", control("name/"+module.name())!=null);
+                        clickControl("name/"+module.name());
+                    }
+                    if(!(mc.currentScreen instanceof ClubMenuScreen menu)) {
+                        check(module.name()+" should stay in Club",false);
+                        return;
+                    }
+                    if(java.util.Set.of("Armor","Hitboxes","Screen Stretch","Status Effects","Zoom","Background FPS").contains(module.name())){
+                        check(module.name()+" opens usable controls",module.name().equals(menu.selectedModuleName())
+                                && control(module.control())!=null);
+                    } else {
+                        check(module.name()+" has an accessible inline switch",menu.selectedModuleName()==null
+                                && control("toggle/"+module.name())!=null);
+                        clickControl("name/"+module.name());
+                        if(java.util.Set.of("FPS","Fullbright","Hit Distance","Wear Alert","Toggle Sprint","Target Info","Sprint Indicator").contains(module.name()))
+                            check(module.name()+" has a quick action",control("quick/"+module.name())!=null);
+                    }
+                    if(module.exercise()!=null) module.exercise().run();
                 });
-                step(module.screenshot() != null ? 7 : 1, () -> {
-                    if (module.screenshot() != null) shot(module.screenshot());
-                    if ("Screen Stretch".equals(module.name())) clickControl("setting/Preset/5");
-                    key(GLFW_KEY_ESCAPE);
+                step(module.screenshot()!=null?7:1,()->{
+                    if(module.screenshot()!=null)shot(module.screenshot());
+                    if("Screen Stretch".equals(module.name()))clickControl("setting/Preset/5");
+                    mc.setScreen(null);
                 });
             }
         }
@@ -2125,14 +2161,15 @@ public final class ClubHarness {
             String zoomKey = HoldKeys.boundKey("Zoom");
             if (zoomKey == null) HoldKeys.reset("Zoom");
             String conflict = HoldKeys.boundKey("Zoom");
-            clickControl("details/key");
+            clickControl("quick/Fullbright");
             key(InputUtil.fromTranslationKey(conflict).getCode());
             check("first press does not take Zoom's key", conflict.equals(HoldKeys.boundKey("Zoom"))
                     && !conflict.equals(ModuleBinds.boundKey("Fullbright")));
             key(InputUtil.fromTranslationKey(conflict).getCode());
             check("binding Fullbright transfers a conflicting Club key", conflict.equals(ModuleBinds.boundKey("Fullbright"))
                     && HoldKeys.boundKey("Zoom") == null);
-            clickControl("details/clear-key");
+            clickControl("quick/Fullbright");
+            key(GLFW_KEY_DELETE);
             check("clearing Fullbright only clears its key", ModuleBinds.boundKey("Fullbright") == null);
             HoldKeys.set("Zoom", zoomKey == null ? null : InputUtil.fromTranslationKey(zoomKey));
         }

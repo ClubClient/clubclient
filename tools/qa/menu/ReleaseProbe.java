@@ -357,7 +357,17 @@ public final class ReleaseProbe implements ClientModInitializer {
                     require(filtered.size()>1&&filtered.size()<10,"group");
                     var hidden=(java.util.Collection<?>)field(field(cfg,"particles"),"hidden");
                     int size=hidden.size();click("particle/minecraft:crit");require(hidden.size()!=size,"particle");click("particle/minecraft:crit");
-                    click("particles/show");require(hidden.size()<size,"group show");click("particles/undo");require(hidden.size()==size,"undo");
+                    var original=new java.util.HashSet<>(hidden);
+                    click("particles/hide");
+                    var allHidden=new java.util.HashSet<>(hidden);
+                    require(allHidden.containsAll(original),"group hide affected another group");
+                    click("particles/show");
+                    require(hidden.size()+filtered.size()==allHidden.size(),"group show");
+                    click("particles/undo");require(allHidden.equals(new java.util.HashSet<>(hidden)),"undo");
+                    for(Object particle:filtered){
+                        if(!original.contains(particle.toString())&&!original.contains(particle))click("particle/"+particle);
+                    }
+                    require(original.equals(new java.util.HashSet<>(hidden)),"restore particles");
                     click("particles/group");click("particles/all");click("search");call(menu,"type","totem");call(menu,"layout");
                     require(((java.util.List<?>)field(d,"filtered")).size()==1,"particle search");
                 }
